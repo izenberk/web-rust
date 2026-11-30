@@ -1,0 +1,939 @@
+//! Acceptance & property-invariant tests matching Spec 01 (`docs/specs/01-protocol-schema.md`).
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+
+use protocol_schema::{
+    BenchPayload, ClientEnvelope, ClientMessage, ErrorCode, LatencyPercentilesUs,
+    LoadBenchmarkMode, LoadJobRequest, LoadProgressTick, LoadRunSummary, MAX_BENCH_ARCHIVE_BYTES,
+    MAX_BENCH_DATA_BYTES, MAX_BENCH_TAG_BYTES, MAX_BENCH_TAGS, MAX_CLIENT_FRAME_BYTES,
+    MAX_ERROR_DETAIL_BYTES, MAX_LOAD_CONCURRENCY, MAX_LOAD_DURATION_MS, MAX_LOAD_PAYLOAD_BYTES,
+    MAX_QUEUE_DEPTH, MAX_SAFE_JS_INT, MAX_TRACE_MESSAGE_BYTES, MAX_TRACE_TARGET_BYTES,
+    MIN_LOAD_CONCURRENCY, MIN_LOAD_DURATION_MS, MIN_LOAD_PAYLOAD_BYTES, PROTOCOL_VERSION,
+    ProtocolError, ProtocolErrorFrame, QueueStatusSnapshot, RejectionCode, RunTerminationReason,
+    ServerEnvelope, ServerMessage, TelemetrySnapshot, TraceLevel, TraceLogEvent,
+    ValidatedClientCommand, ValidatedLoadJob, access_bench_payload, archive_bench_payload,
+    decode_client_frame, encode_server_frame, validate_bench_payload, validate_server_envelope,
+};
+use ts_rs::TS;
+
+fn submit_json(v: u16, concurrency: u16, duration_ms: u32, payload_bytes: u16) -> Vec<u8> {
+    let env = ClientEnvelope {
+        v,
+        msg: ClientMessage::SubmitLoadJob(LoadJobRequest {
+            mode: LoadBenchmarkMode::ContentionLockFree,
+            concurrency,
+            duration_ms,
+            payload_bytes,
+        }),
+    };
+    serde_json::to_vec(&env).expect("client envelope serializes")
+}
+
+#[test]
+fn oracle_1_ingress_size_gate() {
+    let oversized = vec![b' '; MAX_CLIENT_FRAME_BYTES + 1];
+    assert_eq!(
+        decode_client_frame(&oversized),
+        Err(ProtocolError::FrameTooLarge {
+            actual: MAX_CLIENT_FRAME_BYTES + 1,
+            max: MAX_CLIENT_FRAME_BYTES,
+        })
+    );
+
+    // Exact cap passes the size check (fails later as malformed JSON, not FrameTooLarge).
+    let at_cap = vec![b' '; MAX_CLIENT_FRAME_BYTES];
+    assert_eq!(
+        decode_client_frame(&at_cap),
+        Err(ProtocolError::MalformedJson)
+    );
+}
+
+#[test]
+fn oracle_2_utf8_and_json_rejection() {
+    assert_eq!(
+        decode_client_frame(&[0xFF, 0xFE, 0xFD]),
+        Err(ProtocolError::InvalidUtf8)
+    );
+
+    assert_eq!(
+        decode_client_frame(br#"{"v":1,"msg": "#),
+        Err(ProtocolError::MalformedJson)
+    );
+
+    // Deeply nested JSON (1,000 levels, well under 16 KiB) hits serde_json depth limit without stack overflow.
+    let mut deeply_nested = Vec::with_capacity(2_000);
+    deeply_nested.resize(1_000, b'[');
+    deeply_nested.resize(2_000, b']');
+    assert_eq!(
+        decode_client_frame(&deeply_nested),
+        Err(ProtocolError::MalformedJson)
+    );
+
+    // Unknown top-level field rejected by deny_unknown_fields.
+    let unknown_top = br#"{"v":1,"extra":1,"msg":{"type":"ping","payload":{"client_ts_ms":10}}}"#;
+    assert_eq!(
+        decode_client_frame(unknown_top),
+        Err(ProtocolError::MalformedJson)
+    );
+
+    // Unknown nested field rejected by deny_unknown_fields.
+    let unknown_nested = br#"{"v":1,"msg":{"type":"submit_load_job","payload":{"mode":"contention_mutex","concurrency":4,"duration_ms":1000,"payload_bytes":256,"smuggled":true}}}"#;
+    assert_eq!(
+        decode_client_frame(unknown_nested),
+        Err(ProtocolError::MalformedJson)
+    );
+
+    // Unknown field alongside adjacently-tagged enum keys and inside Ping payload.
+    let unknown_enum_outer =
+        br#"{"v":1,"msg":{"type":"ping","payload":{"client_ts_ms":10},"extra":1}}"#;
+    assert_eq!(
+        decode_client_frame(unknown_enum_outer),
+        Err(ProtocolError::MalformedJson)
+    );
+
+    let unknown_ping_field =
+        br#"{"v":1,"msg":{"type":"ping","payload":{"client_ts_ms":10,"extra":1}}}"#;
+    assert_eq!(
+        decode_client_frame(unknown_ping_field),
+        Err(ProtocolError::MalformedJson)
+    );
+}
+
+#[test]
+fn oracle_3_version_gate() {
+    let v2 = br#"{"v":2,"msg":{"type":"ping","payload":{"client_ts_ms":42}}}"#;
+    assert_eq!(
+        decode_client_frame(v2),
+        Err(ProtocolError::UnsupportedVersion {
+            actual: 2,
+            expected: PROTOCOL_VERSION,
+        })
+    );
+
+    // Future v2 command unknown to v1 still returns UnsupportedVersion (not MalformedJson).
+    let v2_future = br#"{"v":2,"msg":{"type":"wal_append","payload":{"key":"k"}}}"#;
+    assert_eq!(
+        decode_client_frame(v2_future),
+        Err(ProtocolError::UnsupportedVersion {
+            actual: 2,
+            expected: PROTOCOL_VERSION,
+        })
+    );
+
+    let v0 = br#"{"v":0,"msg":{"type":"cancel_queued_job","payload":{"job_id":9}}}"#;
+    assert_eq!(
+        decode_client_frame(v0),
+        Err(ProtocolError::UnsupportedVersion {
+            actual: 0,
+            expected: PROTOCOL_VERSION,
+        })
+    );
+}
+
+#[test]
+fn oracle_4_load_job_boundary_matrix_and_commands() {
+    // Exact min bounds succeed.
+    let min_cmd = decode_client_frame(&submit_json(
+        PROTOCOL_VERSION,
+        MIN_LOAD_CONCURRENCY,
+        MIN_LOAD_DURATION_MS,
+        MIN_LOAD_PAYLOAD_BYTES,
+    ))
+    .expect("min bounds must pass");
+    match min_cmd {
+        ValidatedClientCommand::SubmitLoadJob(job) => {
+            assert_eq!(job.mode(), LoadBenchmarkMode::ContentionLockFree);
+            assert_eq!(job.concurrency(), MIN_LOAD_CONCURRENCY);
+            assert_eq!(job.duration_ms(), MIN_LOAD_DURATION_MS);
+            assert_eq!(job.payload_bytes(), MIN_LOAD_PAYLOAD_BYTES);
+        }
+        other => panic!("unexpected command: {other:?}"),
+    }
+
+    // Exact max bounds succeed.
+    let max_cmd = decode_client_frame(&submit_json(
+        PROTOCOL_VERSION,
+        MAX_LOAD_CONCURRENCY,
+        MAX_LOAD_DURATION_MS,
+        MAX_LOAD_PAYLOAD_BYTES,
+    ))
+    .expect("max bounds must pass");
+    match max_cmd {
+        ValidatedClientCommand::SubmitLoadJob(job) => {
+            assert_eq!(job.concurrency(), MAX_LOAD_CONCURRENCY);
+            assert_eq!(job.duration_ms(), MAX_LOAD_DURATION_MS);
+            assert_eq!(job.payload_bytes(), MAX_LOAD_PAYLOAD_BYTES);
+        }
+        other => panic!("unexpected command: {other:?}"),
+    }
+
+    // Min - 1 / Max + 1 fail with exact field names.
+    let cases = [
+        (
+            0,
+            MIN_LOAD_DURATION_MS,
+            MIN_LOAD_PAYLOAD_BYTES,
+            "concurrency",
+        ),
+        (
+            MAX_LOAD_CONCURRENCY + 1,
+            MIN_LOAD_DURATION_MS,
+            MIN_LOAD_PAYLOAD_BYTES,
+            "concurrency",
+        ),
+        (
+            MIN_LOAD_CONCURRENCY,
+            MIN_LOAD_DURATION_MS - 1,
+            MIN_LOAD_PAYLOAD_BYTES,
+            "duration_ms",
+        ),
+        (
+            MIN_LOAD_CONCURRENCY,
+            MAX_LOAD_DURATION_MS + 1,
+            MIN_LOAD_PAYLOAD_BYTES,
+            "duration_ms",
+        ),
+        (
+            MIN_LOAD_CONCURRENCY,
+            MIN_LOAD_DURATION_MS,
+            MIN_LOAD_PAYLOAD_BYTES - 1,
+            "payload_bytes",
+        ),
+        (
+            MIN_LOAD_CONCURRENCY,
+            MIN_LOAD_DURATION_MS,
+            MAX_LOAD_PAYLOAD_BYTES + 1,
+            "payload_bytes",
+        ),
+    ];
+
+    for (concurrency, duration_ms, payload_bytes, expected_field) in cases {
+        let res = decode_client_frame(&submit_json(
+            PROTOCOL_VERSION,
+            concurrency,
+            duration_ms,
+            payload_bytes,
+        ));
+        match res {
+            Err(ProtocolError::FieldOutOfBounds { field, .. }) => {
+                assert_eq!(field, expected_field);
+            }
+            other => panic!("expected FieldOutOfBounds({expected_field}), got {other:?}"),
+        }
+    }
+
+    // Ping & CancelQueuedJob round-trip cleanly within JS safe-int bounds.
+    let ping = format!(
+        r#"{{"v":1,"msg":{{"type":"ping","payload":{{"client_ts_ms":{MAX_SAFE_JS_INT}}}}}}}"#
+    );
+    assert_eq!(
+        decode_client_frame(ping.as_bytes()),
+        Ok(ValidatedClientCommand::Ping {
+            client_ts_ms: MAX_SAFE_JS_INT
+        })
+    );
+
+    let cancel = br#"{"v":1,"msg":{"type":"cancel_queued_job","payload":{"job_id":77}}}"#;
+    assert_eq!(
+        decode_client_frame(cancel),
+        Ok(ValidatedClientCommand::CancelQueuedJob { job_id: 77 })
+    );
+
+    // Above JS safe-integer cap (2^53) fails closed.
+    let unsafe_job_id = MAX_SAFE_JS_INT + 1;
+    let bad_cancel = format!(
+        r#"{{"v":1,"msg":{{"type":"cancel_queued_job","payload":{{"job_id":{unsafe_job_id}}}}}}}"#
+    );
+    assert_eq!(
+        decode_client_frame(bad_cancel.as_bytes()),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "job_id",
+            actual: unsafe_job_id,
+            min: 0,
+            max: MAX_SAFE_JS_INT,
+        })
+    );
+
+    let bad_ping = format!(
+        r#"{{"v":1,"msg":{{"type":"ping","payload":{{"client_ts_ms":{}}}}}}}"#,
+        u64::MAX
+    );
+    assert_eq!(
+        decode_client_frame(bad_ping.as_bytes()),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "client_ts_ms",
+            actual: u64::MAX,
+            min: 0,
+            max: MAX_SAFE_JS_INT,
+        })
+    );
+}
+
+#[test]
+fn oracle_5_egress_validation_and_buffer_reuse() {
+    let valid_latency = LatencyPercentilesUs {
+        p50_us: 10,
+        p95_us: 25,
+        p99_us: 80,
+        p999_us: 200,
+        max_us: 450,
+    };
+
+    let messages = vec![
+        ServerMessage::Pong {
+            client_ts_ms: 100,
+            server_ts_ms: 105,
+        },
+        ServerMessage::TelemetryTick(TelemetrySnapshot {
+            heap_in_use_bytes: 2_097_152,
+            rss_bytes: Some(12_582_912),
+            alloc_ops_per_sec: 15_000,
+            dealloc_ops_per_sec: 14_990,
+            active_workload_tasks: 4,
+            connected_peers: 12,
+            uptime_ms: 90_000,
+        }),
+        ServerMessage::QueueStatus(QueueStatusSnapshot {
+            active_job_id: Some(7),
+            active_mode: Some(LoadBenchmarkMode::SerializationRkyv),
+            queued_count: 3,
+            max_queue_depth: MAX_QUEUE_DEPTH,
+            spectator_count: 12,
+            your_job_id: Some(9),
+            your_position: Some(2),
+        }),
+        ServerMessage::JobAccepted {
+            job_id: 9,
+            queue_position: 2,
+        },
+        ServerMessage::JobCancelled { job_id: 9 },
+        ServerMessage::JobRejected {
+            code: RejectionCode::RateLimited,
+            retry_after_ms: Some(4_500),
+        },
+        ServerMessage::LoadProgress(LoadProgressTick {
+            job_id: 7,
+            mode: LoadBenchmarkMode::ContentionMutex,
+            elapsed_ms: 1_000,
+            total_ops: 250_000,
+            ops_per_sec: 250_000,
+            latency: valid_latency,
+        }),
+        ServerMessage::LoadCompleted(LoadRunSummary {
+            job_id: 7,
+            mode: LoadBenchmarkMode::SerializationJson,
+            elapsed_ms: 5_000,
+            terminated_reason: RunTerminationReason::TimeoutClamped,
+            total_ops: 1_250_000,
+            ops_per_sec: 250_000,
+            latency: valid_latency,
+            alloc_bytes_delta: -4096,
+            alloc_count_delta: 12_000,
+        }),
+        ServerMessage::TraceEvent(TraceLogEvent {
+            ts_us: 1_700_000_000_000_000,
+            level: TraceLevel::Info,
+            target: "server_control::queue".to_owned(),
+            message: "job 7 started".to_owned(),
+        }),
+        ServerMessage::ServerError(ProtocolErrorFrame {
+            code: ErrorCode::SlowConsumer,
+            detail: "sustained lag exceeded 10s".to_owned(),
+        }),
+    ];
+
+    let mut buf = Vec::with_capacity(1024);
+    for (idx, msg) in messages.into_iter().enumerate() {
+        let env = ServerEnvelope {
+            v: PROTOCOL_VERSION,
+            seq: idx as u64,
+            ts_ms: 1_700_000_000_000 + idx as u64,
+            msg,
+        };
+        encode_server_frame(&env, &mut buf).expect("valid server message encodes");
+        let decoded: ServerEnvelope =
+            serde_json::from_slice(&buf).expect("encoded server frame is valid JSON");
+        assert_eq!(decoded, env);
+    }
+
+    // All 4 non-monotonic adjacent latency pairs fail on both LoadProgress and LoadCompleted.
+    let invalid_latencies = [
+        LatencyPercentilesUs {
+            p50_us: 50,
+            p95_us: 40,
+            p99_us: 60,
+            p999_us: 70,
+            max_us: 80,
+        },
+        LatencyPercentilesUs {
+            p50_us: 10,
+            p95_us: 50,
+            p99_us: 40,
+            p999_us: 70,
+            max_us: 80,
+        },
+        LatencyPercentilesUs {
+            p50_us: 10,
+            p95_us: 20,
+            p99_us: 70,
+            p999_us: 60,
+            max_us: 80,
+        },
+        LatencyPercentilesUs {
+            p50_us: 10,
+            p95_us: 20,
+            p99_us: 30,
+            p999_us: 90,
+            max_us: 80,
+        },
+    ];
+
+    for bad_lat in invalid_latencies {
+        buf.extend_from_slice(b"stale bytes that must be cleared");
+        let progress_env = ServerEnvelope {
+            v: PROTOCOL_VERSION,
+            seq: 99,
+            ts_ms: 1_000,
+            msg: ServerMessage::LoadProgress(LoadProgressTick {
+                job_id: 1,
+                mode: LoadBenchmarkMode::ContentionRwLock,
+                elapsed_ms: 500,
+                total_ops: 100,
+                ops_per_sec: 200,
+                latency: bad_lat,
+            }),
+        };
+        assert_eq!(
+            encode_server_frame(&progress_env, &mut buf),
+            Err(ProtocolError::InvalidLatencyOrder)
+        );
+        assert!(buf.is_empty(), "out buffer must be cleared on failure");
+
+        let completed_env = ServerEnvelope {
+            v: PROTOCOL_VERSION,
+            seq: 100,
+            ts_ms: 1_000,
+            msg: ServerMessage::LoadCompleted(LoadRunSummary {
+                job_id: 1,
+                mode: LoadBenchmarkMode::ContentionRwLock,
+                elapsed_ms: 500,
+                terminated_reason: RunTerminationReason::Completed,
+                total_ops: 100,
+                ops_per_sec: 200,
+                latency: bad_lat,
+                alloc_bytes_delta: 0,
+                alloc_count_delta: 0,
+            }),
+        };
+        assert_eq!(
+            validate_server_envelope(&completed_env),
+            Err(ProtocolError::InvalidLatencyOrder)
+        );
+    }
+
+    // Wrong version, elapsed_ms > cap, JobAccepted cap, and JS safe-int overflow fail closed.
+    let wrong_v = ServerEnvelope {
+        v: 2,
+        seq: 1,
+        ts_ms: 1,
+        msg: ServerMessage::JobCancelled { job_id: 1 },
+    };
+    assert_eq!(
+        validate_server_envelope(&wrong_v),
+        Err(ProtocolError::UnsupportedVersion {
+            actual: 2,
+            expected: PROTOCOL_VERSION
+        })
+    );
+
+    let bad_elapsed_progress = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 1,
+        ts_ms: 1,
+        msg: ServerMessage::LoadProgress(LoadProgressTick {
+            job_id: 1,
+            mode: LoadBenchmarkMode::ContentionMutex,
+            elapsed_ms: MAX_LOAD_DURATION_MS + 1,
+            total_ops: 1,
+            ops_per_sec: 1,
+            latency: valid_latency,
+        }),
+    };
+    assert!(matches!(
+        validate_server_envelope(&bad_elapsed_progress),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "elapsed_ms",
+            ..
+        })
+    ));
+
+    let bad_alloc_delta = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 1,
+        ts_ms: 1,
+        msg: ServerMessage::LoadCompleted(LoadRunSummary {
+            job_id: 1,
+            mode: LoadBenchmarkMode::ContentionMutex,
+            elapsed_ms: 1_000,
+            terminated_reason: RunTerminationReason::Completed,
+            total_ops: 1,
+            ops_per_sec: 1,
+            latency: valid_latency,
+            alloc_bytes_delta: i64::MIN,
+            alloc_count_delta: 0,
+        }),
+    };
+    assert!(matches!(
+        validate_server_envelope(&bad_alloc_delta),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "alloc_bytes_delta",
+            ..
+        })
+    ));
+
+    let bad_job_accepted = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 1,
+        ts_ms: 1,
+        msg: ServerMessage::JobAccepted {
+            job_id: 1,
+            queue_position: MAX_QUEUE_DEPTH + 1,
+        },
+    };
+    assert!(matches!(
+        validate_server_envelope(&bad_job_accepted),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "queue_position",
+            ..
+        })
+    ));
+
+    // QueueStatus bounds & cross-field invariants.
+    let bad_max_depth = QueueStatusSnapshot {
+        active_job_id: None,
+        active_mode: None,
+        queued_count: 0,
+        max_queue_depth: MAX_QUEUE_DEPTH + 1,
+        spectator_count: 1,
+        your_job_id: None,
+        your_position: None,
+    };
+    assert!(matches!(
+        validate_server_envelope(&ServerEnvelope {
+            v: PROTOCOL_VERSION,
+            seq: 1,
+            ts_ms: 1,
+            msg: ServerMessage::QueueStatus(bad_max_depth),
+        }),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "max_queue_depth",
+            ..
+        })
+    ));
+
+    let contradictory_queues = [
+        // active_job_id present without active_mode
+        QueueStatusSnapshot {
+            active_job_id: Some(1),
+            active_mode: None,
+            queued_count: 0,
+            max_queue_depth: MAX_QUEUE_DEPTH,
+            spectator_count: 1,
+            your_job_id: None,
+            your_position: None,
+        },
+        // your_position present without your_job_id
+        QueueStatusSnapshot {
+            active_job_id: Some(1),
+            active_mode: Some(LoadBenchmarkMode::ContentionMutex),
+            queued_count: 2,
+            max_queue_depth: MAX_QUEUE_DEPTH,
+            spectator_count: 1,
+            your_job_id: None,
+            your_position: Some(1),
+        },
+        // your_position == 0 (running) with no active job
+        QueueStatusSnapshot {
+            active_job_id: None,
+            active_mode: None,
+            queued_count: 0,
+            max_queue_depth: MAX_QUEUE_DEPTH,
+            spectator_count: 1,
+            your_job_id: Some(1),
+            your_position: Some(0),
+        },
+        // your_position exceeds queued_count
+        QueueStatusSnapshot {
+            active_job_id: Some(1),
+            active_mode: Some(LoadBenchmarkMode::ContentionMutex),
+            queued_count: 2,
+            max_queue_depth: MAX_QUEUE_DEPTH,
+            spectator_count: 1,
+            your_job_id: Some(5),
+            your_position: Some(5),
+        },
+    ];
+    for q in contradictory_queues {
+        assert_eq!(
+            validate_server_envelope(&ServerEnvelope {
+                v: PROTOCOL_VERSION,
+                seq: 1,
+                ts_ms: 1,
+                msg: ServerMessage::QueueStatus(q),
+            }),
+            Err(ProtocolError::InvalidQueueState)
+        );
+    }
+
+    // Oversized trace target/message and error detail fail closed.
+    let bad_trace = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 100,
+        ts_ms: 1_000,
+        msg: ServerMessage::TraceEvent(TraceLogEvent {
+            ts_us: 1,
+            level: TraceLevel::Warn,
+            target: "t".repeat(MAX_TRACE_TARGET_BYTES + 1),
+            message: "ok".to_owned(),
+        }),
+    };
+    assert!(matches!(
+        encode_server_frame(&bad_trace, &mut buf),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "target",
+            ..
+        })
+    ));
+
+    let bad_trace_msg = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 101,
+        ts_ms: 1_000,
+        msg: ServerMessage::TraceEvent(TraceLogEvent {
+            ts_us: 1,
+            level: TraceLevel::Error,
+            target: "ok".to_owned(),
+            message: "m".repeat(MAX_TRACE_MESSAGE_BYTES + 1),
+        }),
+    };
+    assert!(matches!(
+        encode_server_frame(&bad_trace_msg, &mut buf),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "message",
+            ..
+        })
+    ));
+
+    let bad_err_detail = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 102,
+        ts_ms: 1_000,
+        msg: ServerMessage::ServerError(ProtocolErrorFrame {
+            code: ErrorCode::OutOfBounds,
+            detail: "d".repeat(MAX_ERROR_DETAIL_BYTES + 1),
+        }),
+    };
+    assert!(matches!(
+        encode_server_frame(&bad_err_detail, &mut buf),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "detail",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn oracle_6_rkyv_roundtrip_and_fault_injection() {
+    let payload = BenchPayload {
+        id: 42,
+        ts_ns: 9_876_543_210,
+        flags: 0xDEAD_BEEF,
+        tags: vec![
+            "load".to_owned(),
+            "rkyv".to_owned(),
+            "zero-copy-marker".to_owned(),
+        ],
+        data: (0u8..=127u8).collect(),
+    };
+
+    let archived_bytes = archive_bench_payload(&payload).expect("valid payload archives");
+    let view = access_bench_payload(&archived_bytes).expect("valid archive passes bytecheck");
+    assert_eq!(view.id.to_native(), payload.id);
+    assert_eq!(view.ts_ns.to_native(), payload.ts_ns);
+    assert_eq!(view.flags.to_native(), payload.flags);
+    assert_eq!(view.tags.len(), payload.tags.len());
+    for (archived_tag, expected_tag) in view.tags.iter().zip(&payload.tags) {
+        assert_eq!(archived_tag.as_str(), expected_tag.as_str());
+    }
+    assert_eq!(view.data.as_slice(), payload.data.as_slice());
+
+    // Worst-case max-valid BenchPayload (16 tags * 32 B + 4,096 B data) fits within MAX_BENCH_ARCHIVE_BYTES.
+    let max_payload = BenchPayload {
+        id: MAX_SAFE_JS_INT,
+        ts_ns: MAX_SAFE_JS_INT,
+        flags: u32::MAX,
+        tags: vec!["t".repeat(MAX_BENCH_TAG_BYTES); MAX_BENCH_TAGS],
+        data: vec![0x5A; MAX_BENCH_DATA_BYTES],
+    };
+    let max_archived = archive_bench_payload(&max_payload).expect("max-valid payload must archive");
+    assert!(max_archived.len() <= MAX_BENCH_ARCHIVE_BYTES);
+    let max_view = access_bench_payload(&max_archived).expect("max-valid archive must verify");
+    assert_eq!(max_view.tags.len(), MAX_BENCH_TAGS);
+    assert_eq!(max_view.data.len(), MAX_BENCH_DATA_BYTES);
+
+    // Oversized archive rejected before bytecheck.
+    let too_big = vec![0u8; MAX_BENCH_ARCHIVE_BYTES + 1];
+    assert_eq!(
+        access_bench_payload(&too_big),
+        Err(ProtocolError::ArchiveTooLarge {
+            actual: MAX_BENCH_ARCHIVE_BYTES + 1,
+            max: MAX_BENCH_ARCHIVE_BYTES,
+        })
+    );
+
+    // Unaligned sub-slice rejected cleanly without panic.
+    let mut padded = Vec::with_capacity(archived_bytes.len() + 1);
+    padded.push(0xAA);
+    padded.extend_from_slice(&archived_bytes);
+    assert_eq!(
+        access_bench_payload(&padded[1..]),
+        Err(ProtocolError::InvalidArchive)
+    );
+
+    // Every truncation 0..len fails cleanly with zero panics.
+    for trunc_len in 0..archived_bytes.len() {
+        assert_eq!(
+            access_bench_payload(&archived_bytes[..trunc_len]),
+            Err(ProtocolError::InvalidArchive),
+            "truncation at {trunc_len} must fail"
+        );
+    }
+
+    // Targeted corruption #1: corrupt UTF-8 bytes inside archived tag string -> Err(InvalidArchive).
+    let marker = b"zero-copy-marker";
+    let marker_pos = archived_bytes
+        .windows(marker.len())
+        .position(|w| w == marker)
+        .expect("marker tag bytes exist in archive");
+    let mut bad_utf8 = archived_bytes.clone();
+    bad_utf8[marker_pos] = 0xFF;
+    bad_utf8[marker_pos + 1] = 0xFE;
+    assert_eq!(
+        access_bench_payload(&bad_utf8),
+        Err(ProtocolError::InvalidArchive),
+        "corrupted UTF-8 inside archived string must fail bytecheck"
+    );
+
+    // Targeted corruption #2: corrupt root struct trailing bytes (RelPtr / lengths) -> Err(InvalidArchive).
+    let mut bad_root = archived_bytes.clone();
+    let root_tail_start = bad_root.len().saturating_sub(16);
+    for b in &mut bad_root[root_tail_start..] {
+        *b ^= 0xFF;
+    }
+    assert_eq!(
+        access_bench_payload(&bad_root),
+        Err(ProtocolError::InvalidArchive),
+        "corrupted root metadata/pointers must fail bytecheck"
+    );
+
+    // Exhaustive single-byte flip sweep: never panics and must reject multiple structural bytes.
+    let mut rejected_count = 0usize;
+    for idx in 0..archived_bytes.len() {
+        let mut mutated = archived_bytes.clone();
+        mutated[idx] ^= 0xFF;
+        if matches!(
+            access_bench_payload(&mutated),
+            Err(ProtocolError::InvalidArchive)
+        ) {
+            rejected_count += 1;
+        }
+    }
+    assert!(
+        rejected_count > 0,
+        "bytecheck must reject flipped metadata/UTF-8 bytes"
+    );
+
+    // Payload validation caps enforced prior to archiving.
+    let too_many_tags = BenchPayload {
+        tags: vec!["x".to_owned(); MAX_BENCH_TAGS + 1],
+        ..payload.clone()
+    };
+    assert!(matches!(
+        validate_bench_payload(&too_many_tags),
+        Err(ProtocolError::FieldOutOfBounds { field: "tags", .. })
+    ));
+
+    let tag_too_long = BenchPayload {
+        tags: vec!["a".repeat(MAX_BENCH_TAG_BYTES + 1)],
+        ..payload.clone()
+    };
+    assert!(matches!(
+        validate_bench_payload(&tag_too_long),
+        Err(ProtocolError::FieldOutOfBounds { field: "tag", .. })
+    ));
+
+    let data_too_long = BenchPayload {
+        data: vec![1u8; MAX_BENCH_DATA_BYTES + 1],
+        ..payload
+    };
+    assert!(matches!(
+        validate_bench_payload(&data_too_long),
+        Err(ProtocolError::FieldOutOfBounds { field: "data", .. })
+    ));
+}
+
+#[test]
+fn oracle_7_property_invariants_no_panics_and_bounds_hold() {
+    // Deterministic xorshift64 fuzz sweep over arbitrary bytes 0..=32_768 B.
+    let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+    let mut next_u64 = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state
+    };
+
+    let sample_lengths = [
+        0,
+        1,
+        7,
+        16,
+        64,
+        255,
+        1_024,
+        MAX_BENCH_ARCHIVE_BYTES,
+        MAX_BENCH_ARCHIVE_BYTES + 1,
+        MAX_CLIENT_FRAME_BYTES,
+        MAX_CLIENT_FRAME_BYTES + 1,
+        32_768,
+    ];
+
+    for &len in &sample_lengths {
+        for _ in 0..16 {
+            let mut buf = vec![0u8; len];
+            for byte in &mut buf {
+                *byte = (next_u64() & 0xFF) as u8;
+            }
+            let _ = decode_client_frame(&buf);
+            let _ = access_bench_payload(&buf);
+        }
+    }
+
+    // Property: every ValidatedLoadJob that passes TryFrom satisfies all compile-time bounds.
+    for _ in 0..512 {
+        let req = LoadJobRequest {
+            mode: LoadBenchmarkMode::ContentionMutex,
+            concurrency: (next_u64() % 128) as u16,
+            duration_ms: (next_u64() % 10_000) as u32,
+            payload_bytes: (next_u64() % 8_192) as u16,
+        };
+        if let Ok(job) = ValidatedLoadJob::try_from(req) {
+            assert!((MIN_LOAD_CONCURRENCY..=MAX_LOAD_CONCURRENCY).contains(&job.concurrency()));
+            assert!((MIN_LOAD_DURATION_MS..=MAX_LOAD_DURATION_MS).contains(&job.duration_ms()));
+            assert!(
+                (MIN_LOAD_PAYLOAD_BYTES..=MAX_LOAD_PAYLOAD_BYTES).contains(&job.payload_bytes())
+            );
+        }
+    }
+}
+
+#[test]
+fn oracle_8_typescript_export_completeness_and_parity() {
+    let out_dir =
+        std::env::temp_dir().join(format!("web-rust-ts-export-test-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&out_dir);
+    fs::create_dir_all(&out_dir).expect("temp ts export dir creates");
+
+    ClientEnvelope::export_all_to(&out_dir).expect("ClientEnvelope TS export succeeds");
+    ServerEnvelope::export_all_to(&out_dir).expect("ServerEnvelope TS export succeeds");
+
+    let expected_files: BTreeSet<&str> = [
+        "ClientEnvelope.ts",
+        "ClientMessage.ts",
+        "ErrorCode.ts",
+        "LatencyPercentilesUs.ts",
+        "LoadBenchmarkMode.ts",
+        "LoadJobRequest.ts",
+        "LoadProgressTick.ts",
+        "LoadRunSummary.ts",
+        "ProtocolErrorFrame.ts",
+        "QueueStatusSnapshot.ts",
+        "RejectionCode.ts",
+        "RunTerminationReason.ts",
+        "ServerEnvelope.ts",
+        "ServerMessage.ts",
+        "TelemetrySnapshot.ts",
+        "TraceLevel.ts",
+        "TraceLogEvent.ts",
+    ]
+    .into_iter()
+    .collect();
+
+    let mut actual_files = BTreeSet::new();
+    for entry in fs::read_dir(&out_dir).expect("read ts export dir") {
+        let path = entry.expect("dir entry").path();
+        if path.extension().and_then(|e| e.to_str()) == Some("ts") {
+            let name = path
+                .file_name()
+                .and_then(|n| n.to_str())
+                .expect("valid UTF-8 file name")
+                .to_owned();
+            let contents = fs::read_to_string(&path).expect("read generated .ts file");
+            assert!(
+                !contents.is_empty(),
+                "generated TS file {name} must not be empty"
+            );
+            assert!(
+                !contents.contains("bigint"),
+                "generated TS file {name} must not contain bigint:\n{contents}"
+            );
+            actual_files.insert(name);
+        }
+    }
+
+    let expected_owned: BTreeSet<String> = expected_files.iter().map(|s| (*s).to_owned()).collect();
+    assert_eq!(
+        actual_files, expected_owned,
+        "exported TS bindings must match exact 17 Phase 1 wire types"
+    );
+
+    let client_msg_ts =
+        fs::read_to_string(out_dir.join("ClientMessage.ts")).expect("ClientMessage.ts exported");
+    assert!(
+        client_msg_ts.contains("\"type\": \"submit_load_job\"")
+            && client_msg_ts.contains("\"payload\":"),
+        "ClientMessage.ts must preserve adjacently-tagged snake_case wire shape:\n{client_msg_ts}"
+    );
+
+    let server_msg_ts =
+        fs::read_to_string(out_dir.join("ServerMessage.ts")).expect("ServerMessage.ts exported");
+    assert!(
+        server_msg_ts.contains("\"type\": \"telemetry_tick\"")
+            && server_msg_ts.contains("\"payload\":"),
+        "ServerMessage.ts must preserve adjacently-tagged snake_case wire shape:\n{server_msg_ts}"
+    );
+
+    // If committed web-ui generated protocol bindings exist (Spec 05+), verify exact parity.
+    let committed_dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web-ui/src/generated/protocol");
+    if committed_dir.is_dir() {
+        for file_name in &expected_owned {
+            let expected = fs::read_to_string(out_dir.join(file_name)).expect("generated file");
+            let committed =
+                fs::read_to_string(committed_dir.join(file_name)).unwrap_or_else(|_| {
+                    panic!(
+                        "missing committed TS binding: {}",
+                        committed_dir.join(file_name).display()
+                    )
+                });
+            assert_eq!(
+                committed, expected,
+                "committed TS binding {file_name} drifted from protocol-schema"
+            );
+        }
+    }
+
+    let _ = fs::remove_dir_all(&out_dir);
+}

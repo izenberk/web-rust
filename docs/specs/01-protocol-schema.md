@@ -40,6 +40,7 @@ pub const MAX_BENCH_TAGS: usize = 16;
 pub const MAX_BENCH_TAG_BYTES: usize = 32;
 pub const MAX_BENCH_DATA_BYTES: usize = 4_096;
 pub const MAX_BENCH_ARCHIVE_BYTES: usize = 8_192;
+pub const MAX_SAFE_JS_INT: u64 = (1u64 << 53) - 1;     // 9_007_199_254_740_991 (IEEE-754 safe integer)
 ```
 
 ### Wire Types (`derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)`)
@@ -92,6 +93,7 @@ pub enum ProtocolError {
     MalformedJson,
     FieldOutOfBounds { field: &'static str, actual: u64, min: u64, max: u64 },
     InvalidLatencyOrder,
+    InvalidQueueState,
     ArchiveTooLarge { actual: usize, max: usize },
     InvalidArchive,
     SerializationFailed,
@@ -110,12 +112,12 @@ pub fn access_bench_payload(bytes: &[u8]) -> Result<&ArchivedBenchPayload, Proto
 - **Client Ingress Pipeline (strict fail-closed order):**
   1. Reject `raw.len() > MAX_CLIENT_FRAME_BYTES` with `FrameTooLarge` **before** any UTF-8 check or JSON allocation.
   2. Validate UTF-8 via `std::str::from_utf8(raw)` → `InvalidUtf8`.
-  3. Deserialize `ClientEnvelope` via `serde_json` (`deny_unknown_fields`, recursion limit preserved by default `serde_json` 128-depth guard) → `MalformedJson`.
-  4. Verify `env.v == PROTOCOL_VERSION` → `UnsupportedVersion`.
-  5. Convert `LoadJobRequest` → `ValidatedLoadJob` checking `concurrency`, `duration_ms`, and `payload_bytes` against min/max constants → `FieldOutOfBounds`.
+  3. Peek envelope header `{ "v": u16 }` (validating JSON syntax + default 128-depth guard → `MalformedJson`) and verify `v == PROTOCOL_VERSION` → `UnsupportedVersion` *before* strict message decoding so unknown future v2 commands deterministically return `UnsupportedVersion`.
+  4. Deserialize `ClientEnvelope` strictly (`deny_unknown_fields`) → `MalformedJson`.
+  5. Validate bounds: `LoadJobRequest` → `ValidatedLoadJob` (`concurrency`, `duration_ms`, `payload_bytes`) and `u64` wire fields (`job_id`, `client_ts_ms`) `<= MAX_SAFE_JS_INT` → `FieldOutOfBounds`.
 - **Server Egress Pipeline:**
-  1. `validate_server_envelope` checks `env.v == PROTOCOL_VERSION`, latency monotonicity (`p50 <= p95 <= p99 <= p999 <= max`), `max_queue_depth <= MAX_QUEUE_DEPTH`, `queued_count <= max_queue_depth`, `your_position <= Some(max_queue_depth)`, `target.len() <= MAX_TRACE_TARGET_BYTES`, `message.len() <= MAX_TRACE_MESSAGE_BYTES`, and `detail.len() <= MAX_ERROR_DETAIL_BYTES`.
-  2. Serialize into `out` (after `out.clear()`); if `out.len() > MAX_SERVER_FRAME_BYTES`, `out.clear()` and return `FrameTooLarge`.
+  1. `validate_server_envelope` checks `env.v == PROTOCOL_VERSION`, all wire `u64`/`i64` fields within `±MAX_SAFE_JS_INT`, latency monotonicity (`p50 <= p95 <= p99 <= p999 <= max`), `QueueStatusSnapshot` bounds & cross-field consistency (`max_queue_depth <= MAX_QUEUE_DEPTH`, `queued_count <= max_queue_depth`, `active_job_id.is_some() == active_mode.is_some()`, `your_job_id.is_some() == your_position.is_some()`, `pos == 0` requires active job, `pos > 0` requires `pos <= queued_count` → `InvalidQueueState`), `target.len() <= MAX_TRACE_TARGET_BYTES`, `message.len() <= MAX_TRACE_MESSAGE_BYTES`, and `detail.len() <= MAX_ERROR_DETAIL_BYTES`.
+  2. Serialize into `out` (after `out.clear()`) through a bounded `Write` adapter capped at `MAX_SERVER_FRAME_BYTES` so `out` never grows past `64 KiB`; on overflow, clear `out` and return `FrameTooLarge`.
 - **`rkyv` Zero-Copy Path:**
   - `archive_bench_payload` calls `validate_bench_payload` first (checking `tags.len() <= MAX_BENCH_TAGS`, each tag `<= MAX_BENCH_TAG_BYTES`, `data.len() <= MAX_BENCH_DATA_BYTES`), serializes to `AlignedVec`, and verifies `buf.len() <= MAX_BENCH_ARCHIVE_BYTES`.
   - `access_bench_payload` rejects `bytes.len() > MAX_BENCH_ARCHIVE_BYTES` first, then executes `rkyv::access::<ArchivedBenchPayload, rkyv::rancor::Error>(bytes)` (enforcing alignment, pointer bounds, and UTF-8 via `bytecheck`) with zero heap allocation; any error maps to `InvalidArchive`.
@@ -141,6 +143,6 @@ pub fn access_bench_payload(bytes: &[u8]) -> Result<&ArchivedBenchPayload, Proto
 3. **Version Gate:** Valid JSON with `"v": 2` returns `Err(UnsupportedVersion { actual: 2, expected: 1 })`.
 4. **LoadJob Boundary Matrix:** Exact min (`1, 250, 64`) and exact max (`64, 5_000, 4_096`) succeed; each field at `min - 1` (`0`, `249`, `63`) and `max + 1` (`65`, `5_001`, `4_097`) returns `Err(FieldOutOfBounds)` with the matching `field` name.
 5. **Egress Validation & Buffer Reuse:** `encode_server_frame` succeeds for every `ServerMessage` variant, produces valid JSON parseable back to equal `ServerEnvelope`, rejects `p95_us < p50_us` with `Err(InvalidLatencyOrder)`, and clears `out` on failure.
-6. **Zero-Copy `rkyv` Round-Trip & Fault Injection:** Valid `BenchPayload` round-trips through `archive_bench_payload` → `access_bench_payload` matching all fields; flipping bytes, truncating at every length `0..len`, unaligned sub-slice `&buf[1..]`, and `len = MAX_BENCH_ARCHIVE_BYTES + 1` all return `Err(InvalidArchive | ArchiveTooLarge)` with zero panics.
+6. **Zero-Copy `rkyv` Round-Trip & Fault Injection:** Valid `BenchPayload` (including max-bounds `16` tags × `32 B` + `4_096 B` data) round-trips through `archive_bench_payload` → `access_bench_payload` matching all fields; corrupting archived UTF-8 tag bytes or root metadata/pointers, truncating at every length `0..len`, unaligned sub-slice `&buf[1..]`, and `len = MAX_BENCH_ARCHIVE_BYTES + 1` all return `Err(InvalidArchive | ArchiveTooLarge)`, and flipping any single byte across the buffer never panics.
 7. **Property / Fuzz Invariants:** Arbitrary byte slices (`0..32_768 B`) fed to `decode_client_frame` and `access_bench_payload` never panic; every `Ok(ValidatedClientCommand::SubmitLoadJob(job))` satisfies all min/max constants.
-8. **TypeScript Export Oracle:** `ts-rs` export test writes all Phase 1 wire `.ts` files with zero errors and contains no `bigint` fields.
+8. **TypeScript Export Oracle:** `ts-rs` export test writes all 17 Phase 1 wire `.ts` files with zero errors, contains no `bigint` fields, preserves adjacently-tagged `snake_case` shapes, and checks parity if `web-ui/src/generated/protocol/` exists.
