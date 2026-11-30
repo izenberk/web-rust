@@ -12,11 +12,11 @@
 | Path / Crate | Mode | Agent Permissions |
 | :--- | :--- | :--- |
 | `crates/protocol-schema` | `shared-contract` | Propose changes in spec; edit only after spec is `LOCKED` |
-| `crates/telemetry-alloc` | `human-crafted` | **Read-only on `src/`**. Allowed to write tests in `tests/` and review diffs |
-| `crates/lab-loadtest` | `human-crafted` | **Read-only on `src/`**. Allowed to write tests in `tests/` and review diffs |
-| `crates/lab-storage` | `human-crafted` | **Read-only on `src/`**. Allowed to write tests in `tests/` and review diffs |
-| `crates/lab-sympathy` | `human-crafted` | **Read-only on `src/`**. Allowed to write tests in `tests/` and review diffs |
-| `crates/lab-consensus` | `human-crafted` | **Read-only on `src/`**. Allowed to write tests in `tests/` and review diffs |
+| `crates/telemetry-alloc` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec + Rust concept walkthrough for human review |
+| `crates/lab-loadtest` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec + Rust concept walkthrough for human review |
+| `crates/lab-storage` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec + Rust concept walkthrough for human review |
+| `crates/lab-sympathy` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec + Rust concept walkthrough for human review |
+| `crates/lab-consensus` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec + Rust concept walkthrough for human review |
 | `crates/server-control` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec |
 | `web-ui/` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec |
 
