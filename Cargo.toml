@@ -4,6 +4,7 @@ members = [
     "crates/protocol-schema",
     "crates/telemetry-alloc",
     "crates/lab-loadtest",
+    "crates/server-control",
 ]
 
 [workspace.package]
@@ -12,11 +13,17 @@ edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
+axum = { version = "0.8", default-features = false, features = ["ws", "tokio", "http1"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 hdrhistogram = { version = "7", default-features = false }
 rkyv = { version = "0.8", features = ["bytecheck"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal"] }
+tokio-tungstenite = "0.26"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 ts-rs = { version = "10", features = ["serde-compat"] }
 
 [workspace.lints.rust]

@@ -1,0 +1,24 @@
+[package]
+name = "server-control"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum.workspace = true
+futures-util.workspace = true
+lab-loadtest = { path = "../lab-loadtest" }
+protocol-schema = { path = "../protocol-schema" }
+serde.workspace = true
+serde_json.workspace = true
+telemetry-alloc = { path = "../telemetry-alloc" }
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tokio-tungstenite.workspace = true

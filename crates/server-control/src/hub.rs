@@ -1,0 +1,589 @@
+//! Control Plane shared hub: telemetry broadcaster, viewer registry, and workload coordinator.
+
+use std::collections::HashMap;
+use std::net::IpAddr;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use lab_loadtest::{LoadArena, StopSignal};
+use protocol_schema::{
+    LoadProgressTick, MAX_SAFE_JS_INT, QueueStatusSnapshot, RejectionCode, ServerMessage,
+    TelemetrySnapshot, TraceLogEvent, ValidatedLoadJob,
+};
+use telemetry_alloc::{AllocSnapshot, read_process_rss_bytes};
+use tokio::sync::{Notify, broadcast, mpsc, watch};
+use tokio::time::MissedTickBehavior;
+
+use crate::WORKLOAD_DISPATCH_CAPACITY;
+use crate::config::ServerConfig;
+use crate::scheduler::{
+    CancelOutcome, ConnectionId, ConnectionRejectReason, QueuedJob, Scheduler, SubmitOutcome,
+};
+
+/// Injectable lock-free heap snapshot provider (wraps [`telemetry_alloc::TrackingAllocator::snapshot`]).
+pub type AllocSnapshotFn = Arc<dyn Fn() -> AllocSnapshot + Send + Sync>;
+
+struct ViewerHandle {
+    direct_tx: mpsc::Sender<ServerMessage>,
+    mailbox_dropped: Arc<AtomicBool>,
+}
+
+/// Shared Control Plane state bridging HTTP/WebSocket handlers, the 100 ms HUD ticker,
+/// and the isolated `rt-workload` execution coordinator.
+pub struct ControlHub {
+    config: ServerConfig,
+    arena: Arc<LoadArena>,
+    alloc_snapshot: AllocSnapshotFn,
+    start_instant: Instant,
+    scheduler: Mutex<Scheduler>,
+    viewers: Mutex<HashMap<ConnectionId, ViewerHandle>>,
+    active_stop: Mutex<Option<Arc<StopSignal>>>,
+    active_workload_tasks: AtomicU32,
+    telemetry_tx: watch::Sender<(u64, Option<TelemetrySnapshot>)>,
+    progress_tx: watch::Sender<(u64, Option<LoadProgressTick>)>,
+    queue_gen_tx: watch::Sender<u64>,
+    trace_tx: broadcast::Sender<TraceLogEvent>,
+    dispatch_tx: mpsc::Sender<QueuedJob>,
+    shutdown_rx: watch::Receiver<bool>,
+}
+
+impl ControlHub {
+    /// Constructs a new [`ControlHub`] and returns the bounded workload dispatch receiver
+    /// consumed by [`run_workload_coordinator`].
+    #[must_use]
+    pub fn new(
+        config: ServerConfig,
+        arena: Arc<LoadArena>,
+        alloc_snapshot: AllocSnapshotFn,
+        trace_tx: broadcast::Sender<TraceLogEvent>,
+        shutdown_rx: watch::Receiver<bool>,
+    ) -> (Arc<Self>, mpsc::Receiver<QueuedJob>) {
+        let scheduler = Scheduler::new(
+            config.max_viewers,
+            config.max_connections_per_ip,
+            config.max_queue_depth,
+            config.rate_limit_ms,
+        );
+        let (telemetry_tx, _) = watch::channel((0u64, None));
+        let (progress_tx, _) = watch::channel((0u64, None));
+        let (queue_gen_tx, _) = watch::channel(0u64);
+        let (dispatch_tx, dispatch_rx) = mpsc::channel(WORKLOAD_DISPATCH_CAPACITY);
+
+        let hub = Arc::new(Self {
+            config,
+            arena,
+            alloc_snapshot,
+            start_instant: Instant::now(),
+            scheduler: Mutex::new(scheduler),
+            viewers: Mutex::new(HashMap::new()),
+            active_stop: Mutex::new(None),
+            active_workload_tasks: AtomicU32::new(0),
+            telemetry_tx,
+            progress_tx,
+            queue_gen_tx,
+            trace_tx,
+            dispatch_tx,
+            shutdown_rx,
+        });
+
+        (hub, dispatch_rx)
+    }
+
+    /// Returns a reference to the validated server configuration.
+    #[must_use]
+    pub const fn config(&self) -> &ServerConfig {
+        &self.config
+    }
+
+    /// Monotonic milliseconds elapsed since hub creation (immune to wall-clock jumps).
+    #[must_use]
+    pub fn uptime_ms(&self) -> u64 {
+        self.start_instant
+            .elapsed()
+            .as_millis()
+            .min(u128::from(MAX_SAFE_JS_INT)) as u64
+    }
+
+    /// Current Unix timestamp in milliseconds clamped to `MAX_SAFE_JS_INT`.
+    #[must_use]
+    pub fn now_unix_ms() -> u64 {
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis().min(u128::from(MAX_SAFE_JS_INT)) as u64)
+    }
+
+    /// Reserves a connection slot prior to WebSocket upgrade.
+    pub fn reserve_connection(&self, ip: IpAddr) -> Result<ConnectionId, ConnectionRejectReason> {
+        let mut sched = lock_unpoisoned(&self.scheduler);
+        sched.register_connection(ip)
+    }
+
+    /// Registers a viewer's discrete outbound mailbox after WebSocket upgrade succeeds.
+    pub fn attach_viewer(
+        &self,
+        conn_id: ConnectionId,
+        direct_tx: mpsc::Sender<ServerMessage>,
+        mailbox_dropped: Arc<AtomicBool>,
+    ) {
+        {
+            let mut viewers = lock_unpoisoned(&self.viewers);
+            viewers.insert(
+                conn_id,
+                ViewerHandle {
+                    direct_tx,
+                    mailbox_dropped,
+                },
+            );
+        }
+        self.bump_queue_gen();
+    }
+
+    /// Releases a viewer slot, cancels any queued job owned by `conn_id`, and notifies spectators.
+    pub fn release_connection(&self, conn_id: ConnectionId) {
+        {
+            let mut viewers = lock_unpoisoned(&self.viewers);
+            viewers.remove(&conn_id);
+        }
+
+        let cancelled_job = {
+            let mut sched = lock_unpoisoned(&self.scheduler);
+            sched.unregister_connection(conn_id)
+        };
+
+        if let Some(job_id) = cancelled_job {
+            tracing::info!(
+                job_id,
+                conn_id = conn_id.0,
+                "cancelled queued job after requester disconnected"
+            );
+        }
+
+        self.bump_queue_gen();
+    }
+
+    /// Submits a validated Load Arena job on behalf of `(conn_id, ip)`.
+    pub fn handle_submit(
+        &self,
+        conn_id: ConnectionId,
+        ip: IpAddr,
+        job: ValidatedLoadJob,
+    ) -> SubmitOutcome {
+        if *self.shutdown_rx.borrow() {
+            self.send_direct(
+                conn_id,
+                ServerMessage::JobRejected {
+                    code: RejectionCode::ServerBusy,
+                    retry_after_ms: None,
+                },
+            );
+            return SubmitOutcome::Rejected {
+                code: RejectionCode::ServerBusy,
+                retry_after_ms: None,
+            };
+        }
+
+        let now_ms = self.uptime_ms();
+        let outcome = {
+            let mut sched = lock_unpoisoned(&self.scheduler);
+            sched.submit_job(conn_id, ip, job, now_ms)
+        };
+
+        match outcome {
+            SubmitOutcome::StartedImmediately { job: queued } => {
+                // Atomically reserve the dispatch channel slot BEFORE emitting `JobAccepted`
+                // so a shutdown/dispatch failure never emits a phantom acceptance.
+                match self.dispatch_tx.try_reserve() {
+                    Ok(permit) => {
+                        self.send_direct(
+                            conn_id,
+                            ServerMessage::JobAccepted {
+                                job_id: queued.job_id,
+                                queue_position: 0,
+                            },
+                        );
+                        permit.send(queued);
+                        tracing::info!(
+                            job_id = queued.job_id,
+                            mode = ?queued.job.mode(),
+                            "load job started immediately"
+                        );
+                        self.bump_queue_gen();
+                        outcome
+                    }
+                    Err(_) => {
+                        let mut sched = lock_unpoisoned(&self.scheduler);
+                        sched.rollback_active_job(queued.job_id);
+                        drop(sched);
+                        self.send_direct(
+                            conn_id,
+                            ServerMessage::JobRejected {
+                                code: RejectionCode::ServerBusy,
+                                retry_after_ms: None,
+                            },
+                        );
+                        self.bump_queue_gen();
+                        SubmitOutcome::Rejected {
+                            code: RejectionCode::ServerBusy,
+                            retry_after_ms: None,
+                        }
+                    }
+                }
+            }
+            SubmitOutcome::Queued {
+                job_id,
+                queue_position,
+            } => {
+                self.send_direct(
+                    conn_id,
+                    ServerMessage::JobAccepted {
+                        job_id,
+                        queue_position,
+                    },
+                );
+                tracing::info!(job_id, queue_position, "load job queued");
+                self.bump_queue_gen();
+                outcome
+            }
+            SubmitOutcome::Rejected {
+                code,
+                retry_after_ms,
+            } => {
+                self.send_direct(
+                    conn_id,
+                    ServerMessage::JobRejected {
+                        code,
+                        retry_after_ms,
+                    },
+                );
+                outcome
+            }
+        }
+    }
+
+    /// Attempts to cancel a waiting job owned by `ip`.
+    pub fn handle_cancel(&self, conn_id: ConnectionId, ip: IpAddr, job_id: u64) -> CancelOutcome {
+        let outcome = {
+            let mut sched = lock_unpoisoned(&self.scheduler);
+            sched.cancel_queued_job(ip, job_id)
+        };
+
+        match outcome {
+            CancelOutcome::Cancelled { job_id } => {
+                self.send_direct(conn_id, ServerMessage::JobCancelled { job_id });
+                tracing::info!(job_id, "queued load job cancelled by owner");
+                self.bump_queue_gen();
+            }
+            CancelOutcome::Rejected { code } => {
+                self.send_direct(
+                    conn_id,
+                    ServerMessage::JobRejected {
+                        code,
+                        retry_after_ms: None,
+                    },
+                );
+            }
+        }
+
+        outcome
+    }
+
+    /// Synthesizes a fresh, wire-valid [`QueueStatusSnapshot`] for `ip`.
+    #[must_use]
+    pub fn queue_status_for(&self, ip: IpAddr) -> QueueStatusSnapshot {
+        let sched = lock_unpoisoned(&self.scheduler);
+        sched.queue_status_for(ip)
+    }
+
+    /// Returns global health summary metrics for `GET /healthz`.
+    #[must_use]
+    pub fn health_summary(&self) -> (u32, u16, Option<u64>) {
+        let sched = lock_unpoisoned(&self.scheduler);
+        (
+            sched.connected_peers(),
+            sched.waiting_len().min(usize::from(u16::MAX)) as u16,
+            sched.active_job().map(|j| j.job_id),
+        )
+    }
+
+    /// Subscribes to latest-wins telemetry snapshots.
+    #[must_use]
+    pub fn subscribe_telemetry(&self) -> watch::Receiver<(u64, Option<TelemetrySnapshot>)> {
+        self.telemetry_tx.subscribe()
+    }
+
+    /// Subscribes to latest-wins active Load Arena progress ticks.
+    #[must_use]
+    pub fn subscribe_progress(&self) -> watch::Receiver<(u64, Option<LoadProgressTick>)> {
+        self.progress_tx.subscribe()
+    }
+
+    /// Subscribes to global queue state generation bumps.
+    #[must_use]
+    pub fn subscribe_queue_gen(&self) -> watch::Receiver<u64> {
+        self.queue_gen_tx.subscribe()
+    }
+
+    /// Subscribes to the bounded Live Trace broadcast ring.
+    #[must_use]
+    pub fn subscribe_trace(&self) -> broadcast::Receiver<TraceLogEvent> {
+        self.trace_tx.subscribe()
+    }
+
+    /// Subscribes to the server shutdown signal.
+    #[must_use]
+    pub fn subscribe_shutdown(&self) -> watch::Receiver<bool> {
+        self.shutdown_rx.clone()
+    }
+
+    /// Cooperatively cancels any currently running workload job and drains queued jobs.
+    pub fn cancel_active_for_shutdown(&self) {
+        if let Some(stop) = lock_unpoisoned(&self.active_stop).clone() {
+            stop.cancel();
+        }
+        let mut sched = lock_unpoisoned(&self.scheduler);
+        let _ = sched.drain_waiting_jobs();
+    }
+
+    /// Non-blocking enqueue to a single viewer's discrete mailbox.
+    pub fn send_direct(&self, conn_id: ConnectionId, msg: ServerMessage) {
+        let viewers = lock_unpoisoned(&self.viewers);
+        if let Some(handle) = viewers.get(&conn_id)
+            && let Err(mpsc::error::TrySendError::Full(_)) = handle.direct_tx.try_send(msg)
+        {
+            handle.mailbox_dropped.store(true, Ordering::Release);
+        }
+    }
+
+    fn broadcast_direct(&self, msg: ServerMessage) {
+        let viewers = lock_unpoisoned(&self.viewers);
+        for handle in viewers.values() {
+            if let Err(mpsc::error::TrySendError::Full(_)) = handle.direct_tx.try_send(msg.clone())
+            {
+                handle.mailbox_dropped.store(true, Ordering::Release);
+            }
+        }
+    }
+
+    fn bump_queue_gen(&self) {
+        self.queue_gen_tx.send_modify(|generation| {
+            *generation = generation.wrapping_add(1);
+        });
+    }
+}
+
+/// Runs the 100 ms Always-On Runtime HUD telemetry broadcaster on `rt-control`.
+pub async fn run_telemetry_loop(hub: Arc<ControlHub>) {
+    let mut shutdown_rx = hub.subscribe_shutdown();
+    let mut interval =
+        tokio::time::interval(Duration::from_millis(hub.config.telemetry_interval_ms));
+    interval.set_missed_tick_behavior(MissedTickBehavior::Skip);
+
+    let mut prev_alloc = (hub.alloc_snapshot)();
+    let mut prev_tick = Instant::now();
+
+    loop {
+        tokio::select! {
+            biased;
+            _ = shutdown_rx.changed() => {
+                if *shutdown_rx.borrow() {
+                    break;
+                }
+            }
+            _ = interval.tick() => {
+                let now = Instant::now();
+                let elapsed_ms = now.saturating_duration_since(prev_tick).as_millis() as u64;
+                let cur_alloc = (hub.alloc_snapshot)();
+                let rates = cur_alloc.rates_since(prev_alloc, elapsed_ms);
+                prev_alloc = cur_alloc;
+                prev_tick = now;
+
+                let connected_peers = {
+                    let sched = lock_unpoisoned(&hub.scheduler);
+                    sched.connected_peers()
+                };
+
+                let snapshot = TelemetrySnapshot {
+                    heap_in_use_bytes: cur_alloc.heap_in_use_bytes.min(MAX_SAFE_JS_INT),
+                    rss_bytes: read_process_rss_bytes().map(|b| b.min(MAX_SAFE_JS_INT)),
+                    alloc_ops_per_sec: rates.alloc_ops_per_sec.min(MAX_SAFE_JS_INT),
+                    dealloc_ops_per_sec: rates.dealloc_ops_per_sec.min(MAX_SAFE_JS_INT),
+                    active_workload_tasks: hub.active_workload_tasks.load(Ordering::Relaxed),
+                    connected_peers,
+                    uptime_ms: hub.uptime_ms(),
+                };
+
+                hub.telemetry_tx.send_modify(|(generation, slot)| {
+                    *generation = generation.wrapping_add(1);
+                    *slot = Some(snapshot);
+                });
+            }
+        }
+    }
+}
+
+struct ActiveRunCleanup<'a> {
+    hub: &'a ControlHub,
+}
+
+impl Drop for ActiveRunCleanup<'_> {
+    fn drop(&mut self) {
+        self.hub.active_workload_tasks.store(0, Ordering::Release);
+        *lock_unpoisoned(&self.hub.active_stop) = None;
+        self.hub.progress_tx.send_modify(|(_, slot)| {
+            *slot = None;
+        });
+    }
+}
+
+/// Coordinates single-active-job execution on `rt-workload` with an independent `rt-control`
+/// hard-timeout watchdog.
+pub async fn run_workload_coordinator(
+    hub: Arc<ControlHub>,
+    mut dispatch_rx: mpsc::Receiver<QueuedJob>,
+    workload_handle: tokio::runtime::Handle,
+) {
+    let mut shutdown_rx = hub.subscribe_shutdown();
+
+    loop {
+        let first_job = tokio::select! {
+            biased;
+            _ = shutdown_rx.changed() => {
+                if *shutdown_rx.borrow() {
+                    hub.cancel_active_for_shutdown();
+                    break;
+                }
+                continue;
+            }
+            maybe_job = dispatch_rx.recv() => {
+                match maybe_job {
+                    Some(job) => job,
+                    None => break,
+                }
+            }
+        };
+
+        let mut current = Some(first_job);
+        while let Some(queued) = current {
+            if *shutdown_rx.borrow() {
+                hub.cancel_active_for_shutdown();
+                let mut sched = lock_unpoisoned(&hub.scheduler);
+                sched.rollback_active_job(queued.job_id);
+                break;
+            }
+
+            execute_single_job(&hub, queued, &workload_handle).await;
+
+            if *shutdown_rx.borrow() {
+                let mut sched = lock_unpoisoned(&hub.scheduler);
+                let _ = sched.drain_waiting_jobs();
+                sched.rollback_active_job(queued.job_id);
+                drop(sched);
+                hub.bump_queue_gen();
+                break;
+            }
+
+            let next = {
+                let mut sched = lock_unpoisoned(&hub.scheduler);
+                sched.complete_active_job(queued.job_id)
+            };
+            hub.bump_queue_gen();
+            if let Some(next_job) = next {
+                tracing::info!(
+                    job_id = next_job.job_id,
+                    mode = ?next_job.job.mode(),
+                    "promoted next queued load job to active slot"
+                );
+            }
+            current = next;
+        }
+    }
+}
+
+async fn execute_single_job(
+    hub: &Arc<ControlHub>,
+    queued: QueuedJob,
+    workload_handle: &tokio::runtime::Handle,
+) {
+    let runner_cfg = hub.config.runner;
+    let effective_threads = usize::from(queued.job.concurrency())
+        .min(runner_cfg.max_worker_threads)
+        .min(u32::MAX as usize) as u32;
+
+    let stop = Arc::new(StopSignal::new());
+    *lock_unpoisoned(&hub.active_stop) = Some(Arc::clone(&stop));
+    hub.active_workload_tasks
+        .store(effective_threads, Ordering::Release);
+    let _cleanup = ActiveRunCleanup { hub };
+
+    // Spawn independent rt-control watchdog for cooperative hard-timeout / shutdown signaling.
+    let done_notify = Arc::new(Notify::new());
+    let watchdog_stop = Arc::clone(&stop);
+    let watchdog_done = Arc::clone(&done_notify);
+    let mut watchdog_shutdown = hub.subscribe_shutdown();
+    let timeout_dur = Duration::from_millis(u64::from(runner_cfg.hard_timeout_ms));
+
+    let watchdog_handle = tokio::spawn(async move {
+        tokio::select! {
+            biased;
+            _ = watchdog_done.notified() => {}
+            _ = watchdog_shutdown.changed() => {
+                if *watchdog_shutdown.borrow() {
+                    watchdog_stop.cancel();
+                }
+            }
+            _ = tokio::time::sleep(timeout_dur) => {
+                watchdog_stop.trigger_timeout();
+            }
+        }
+    });
+
+    let arena = Arc::clone(&hub.arena);
+    let alloc_fn = Arc::clone(&hub.alloc_snapshot);
+    let progress_tx = hub.progress_tx.clone();
+    let job_stop = Arc::clone(&stop);
+
+    let run_result = workload_handle
+        .spawn_blocking(move || {
+            arena.run_job(
+                queued.job_id,
+                queued.job,
+                &runner_cfg,
+                &job_stop,
+                move || (alloc_fn)(),
+                move |tick| {
+                    progress_tx.send_modify(|(generation, slot)| {
+                        *generation = generation.wrapping_add(1);
+                        *slot = Some(tick);
+                    });
+                },
+            )
+        })
+        .await;
+
+    done_notify.notify_one();
+    let _ = watchdog_handle.await;
+
+    match run_result {
+        Ok(Ok(summary)) => {
+            tracing::info!(
+                job_id = summary.job_id,
+                total_ops = summary.total_ops,
+                elapsed_ms = summary.elapsed_ms,
+                reason = ?summary.terminated_reason,
+                "load job finished"
+            );
+            hub.broadcast_direct(ServerMessage::LoadCompleted(summary));
+        }
+        Ok(Err(err)) => {
+            tracing::error!(job_id = queued.job_id, error = %err, "load job execution failed");
+        }
+        Err(_) => {
+            tracing::error!(job_id = queued.job_id, "workload task aborted unexpectedly");
+        }
+    }
+}
+
+fn lock_unpoisoned<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
