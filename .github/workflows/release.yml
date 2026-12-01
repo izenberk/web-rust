@@ -1,0 +1,148 @@
+name: Release Static Linux Binary
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  APP_NAME: mission-control
+  RUST_TARGET: x86_64-unknown-linux-musl
+
+jobs:
+  build:
+    name: Verify & Build Static Musl Binary
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Validate release tag format
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [[ ${#TAG} -gt 64 || ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]; then
+            echo "ERROR: tag '${TAG}' does not match deploy-pull.sh semver contract (vX.Y.Z)" >&2
+            exit 1
+          fi
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js for embedded web-ui build
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web-ui/package-lock.json
+
+      - name: Verify and build embedded web-ui bundle
+        working-directory: web-ui
+        run: |
+          npm ci
+          npm run typecheck
+          npm run test
+          npm run build
+          test -s dist/index.html
+
+      - name: Setup Rust stable with musl target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-musl
+          components: rustfmt, clippy
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+
+      - name: Install musl toolchain linker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends musl-tools
+
+      - name: Run Rust and deploy quality gates
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+          bash ops/scripts/test-deploy-pull.sh
+
+      - name: Build static musl release binary
+        run: cargo build --release --locked --target "${RUST_TARGET}" --bin server-control
+
+      - name: Verify static linkage, embedded UI smoke test, and SHA256 packaging
+        run: |
+          BIN_SRC="target/${RUST_TARGET}/release/server-control"
+          file "${BIN_SRC}"
+          file "${BIN_SRC}" | grep -Eq 'statically linked|static-pie linked'
+
+          # Smoke-test the static release binary from /tmp (proves embedded UI is self-contained).
+          SMOKE_PORT=18943
+          (
+            cd /tmp
+            APP_HOST=127.0.0.1 APP_PORT="${SMOKE_PORT}" "${GITHUB_WORKSPACE}/${BIN_SRC}" &
+            APP_PID=$!
+            trap 'kill "${APP_PID}" 2>/dev/null || true; wait "${APP_PID}" 2>/dev/null || true' EXIT
+            for _ in $(seq 1 25); do
+              if curl -fsS "http://127.0.0.1:${SMOKE_PORT}/health" | grep -q '"status":"ok"'; then
+                break
+              fi
+              sleep 0.2
+            done
+            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/health" | grep -q '"status":"ok"'
+            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/" | grep -q 'MISSION CONTROL'
+          )
+
+          rm -rf dist-release
+          mkdir -p dist-release
+          cp "${BIN_SRC}" "dist-release/${APP_NAME}-linux-x86_64"
+          chmod 0755 "dist-release/${APP_NAME}-linux-x86_64"
+          (
+            cd dist-release
+            sha256sum "${APP_NAME}-linux-x86_64" > "${APP_NAME}-linux-x86_64.sha256"
+            sha256sum -c --strict "${APP_NAME}-linux-x86_64.sha256"
+          )
+
+      - name: Upload verified release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-artifacts
+          path: |
+            dist-release/mission-control-linux-x86_64
+            dist-release/mission-control-linux-x86_64.sha256
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish GitHub Release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download verified release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: release-artifacts
+          path: dist-release
+
+      - name: Re-verify SHA256 before publishing
+        run: |
+          cd dist-release
+          sha256sum -c --strict "${APP_NAME}-linux-x86_64.sha256"
+
+      - name: Publish release assets to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          files: |
+            dist-release/mission-control-linux-x86_64
+            dist-release/mission-control-linux-x86_64.sha256
+          fail_on_unmatched_files: true
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true

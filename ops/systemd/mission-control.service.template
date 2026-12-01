@@ -1,0 +1,43 @@
+# Systemd unit template for Mission Control (Rust single static binary).
+# Replace <VPS_USER> before installing to /etc/systemd/system/mission-control.service
+# Then run:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now mission-control
+
+[Unit]
+Description=Mission Control Rust Portfolio & Load Arena
+After=network.target
+
+[Service]
+Type=simple
+User=<VPS_USER>
+Group=<VPS_USER>
+WorkingDirectory=/opt/mission-control
+EnvironmentFile=/opt/mission-control/.env
+ExecStart=/opt/mission-control/app
+Restart=always
+RestartSec=3
+TimeoutStopSec=15
+
+# Filesystem & privilege hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+RestrictSUIDSGID=true
+LockPersonality=true
+ReadWritePaths=/opt/mission-control
+
+# Cgroup resource bounds (closes 01-phase1-mvp.md deferred limits for 1-2 vCPU / 4 GB VPS)
+# On a 1-vCPU host, reduce CPUQuota to 85% to preserve SSH and cloudflared headroom.
+MemoryHigh=512M
+MemoryMax=1G
+CPUQuota=180%
+TasksMax=64
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

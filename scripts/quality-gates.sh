@@ -21,4 +21,9 @@ cargo clippy --workspace --all-targets -- -D warnings
 echo "==> Rust: test suite"
 cargo test --workspace
 
+if [[ -f "ops/scripts/test-deploy-pull.sh" ]]; then
+  echo "==> Ops: VPS release & deploy-pull acceptance suite"
+  bash ops/scripts/test-deploy-pull.sh
+fi
+
 echo "==> All quality gates passed."

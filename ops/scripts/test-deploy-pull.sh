@@ -1,0 +1,453 @@
+#!/usr/bin/env bash
+# Deterministic Spec 06 acceptance & red-team test suite for release workflow,
+# systemd template, secret hygiene, and end-to-end mock-server verification of deploy-pull.sh.
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+DEPLOY_SCRIPT="${REPO_ROOT}/ops/scripts/deploy-pull.sh"
+WORKFLOW_FILE="${REPO_ROOT}/.github/workflows/release.yml"
+SERVICE_TEMPLATE="${REPO_ROOT}/ops/systemd/mission-control.service.template"
+ENV_EXAMPLE="${REPO_ROOT}/.env.example"
+
+echo "==> Oracle 1: Shell syntax and strict YAML GitHub release workflow integrity"
+bash -n "${DEPLOY_SCRIPT}"
+bash -n "${BASH_SOURCE[0]}"
+
+python3 -c '
+import re, sys
+
+wf_path = sys.argv[1]
+text = open(wf_path, "r", encoding="utf-8").read()
+
+# Validate real YAML syntax when PyYAML is available (installed on Ubuntu/CI).
+try:
+    import yaml  # type: ignore
+    parsed = yaml.safe_load(text)
+    assert isinstance(parsed, dict) and "jobs" in parsed, "release.yml must parse as a workflow mapping"
+    assert "build" in parsed["jobs"] and "publish" in parsed["jobs"], "release.yml must split build and publish jobs"
+    assert parsed["jobs"]["build"]["permissions"]["contents"] == "read", "build job must be read-only"
+    assert parsed["jobs"]["publish"]["permissions"]["contents"] == "write", "publish job must hold contents: write"
+except ModuleNotFoundError:
+    pass
+
+required_markers = [
+    "contents: write",
+    "actions/checkout@v4",
+    "persist-credentials: false",
+    "dtolnay/rust-toolchain@stable",
+    "Swatinem/rust-cache@v2",
+    "softprops/action-gh-release@v2",
+    "fail_on_unmatched_files: true",
+    "secrets.GITHUB_TOKEN",
+    "x86_64-unknown-linux-musl",
+    "npm run build",
+    "test -s dist/index.html",
+    "bash ops/scripts/test-deploy-pull.sh",
+    "mission-control-linux-x86_64",
+    "mission-control-linux-x86_64.sha256",
+]
+for m in required_markers:
+    assert m in text, f"release.yml missing required marker: {m}"
+
+assert text.index("npm run build") < text.index("cargo build --release"), \
+    "release.yml must build web-ui before cargo build --release"
+
+forbidden = re.findall(r"(?im)\b(ssh|scp|rsync|ssh-keyscan|appleboy/ssh-action)\b", text)
+assert not forbidden, f"release.yml must not contain SSH/push tooling: {forbidden}"
+' "${WORKFLOW_FILE}"
+
+echo "==> Oracle 2: Systemd sandboxing & cgroup resource bounds"
+python3 -c '
+import sys
+text = open(sys.argv[1], "r", encoding="utf-8").read()
+required = [
+    "Type=simple",
+    "User=<VPS_USER>",
+    "WorkingDirectory=/opt/mission-control",
+    "EnvironmentFile=/opt/mission-control/.env",
+    "ExecStart=/opt/mission-control/app",
+    "Restart=always",
+    "RestartSec=3",
+    "NoNewPrivileges=true",
+    "ProtectSystem=strict",
+    "ProtectHome=true",
+    "PrivateTmp=true",
+    "ProtectKernelTunables=true",
+    "ProtectControlGroups=true",
+    "ReadWritePaths=/opt/mission-control",
+    "MemoryHigh=512M",
+    "MemoryMax=1G",
+    "CPUQuota=180%",
+    "TasksMax=64",
+    "LimitNOFILE=4096",
+]
+for item in required:
+    assert item in text, f"service template missing required directive: {item}"
+' "${SERVICE_TEMPLATE}"
+
+echo "==> Oracle 3: Zero hardcoded secrets & placeholder hygiene scan"
+python3 -c '
+import re, sys
+
+files = sys.argv[1:]
+pat_secret = re.compile(r"(ghp_[A-Za-z0-9]{10,}|github_pat_[A-Za-z0-9_]{10,}|BEGIN [A-Z ]*PRIVATE KEY)")
+pat_ipv4 = re.compile(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b")
+
+for p in files:
+    text = open(p, "r", encoding="utf-8").read()
+    m = pat_secret.search(text)
+    assert not m, f"secret pattern found in {p}: {m.group(0)}"
+    for ip in pat_ipv4.findall(text):
+        assert ip == "127.0.0.1", f"non-loopback hardcoded IPv4 {ip} found in {p}"
+' "${WORKFLOW_FILE}" "${SERVICE_TEMPLATE}" "${DEPLOY_SCRIPT}" "${ENV_EXAMPLE}"
+
+echo "==> Oracle 4: Input, host, repo-dot, and token validation gates"
+assert_exit() {
+  local expected="$1"
+  local label="$2"
+  shift 2
+  set +e
+  "$@" >/dev/null 2>&1
+  local rc=$?
+  set -e
+  if [[ "${rc}" -ne "${expected}" ]]; then
+    echo "FAIL [${label}]: expected exit ${expected}, got ${rc}" >&2
+    exit 1
+  fi
+}
+
+assert_exit 1 "placeholder repo" env GITHUB_REPO="<GITHUB_OWNER>/<GITHUB_REPO>" bash "${DEPLOY_SCRIPT}"
+assert_exit 1 "dotdot repo" env GITHUB_REPO="../.." bash "${DEPLOY_SCRIPT}"
+assert_exit 1 "traversal tag" env GITHUB_REPO="octocat/mission-control" bash "${DEPLOY_SCRIPT}" "../escape"
+assert_exit 1 "shell-inject tag" env GITHUB_REPO="octocat/mission-control" bash "${DEPLOY_SCRIPT}" "v1.0.0;id"
+assert_exit 1 "oversized tag" env GITHUB_REPO="octocat/mission-control" bash "${DEPLOY_SCRIPT}" "v1.0.0-$(printf 'a%.0s' {1..70})"
+assert_exit 1 "health host SSRF" env GITHUB_REPO="octocat/mission-control" HEALTH_HOST="127.0.0.1/ok#" bash "${DEPLOY_SCRIPT}"
+
+echo "==> Oracles 5, 6, 7 & Red-Team Negative Cases: Mock GitHub API, cross-origin auth guard, chunked cap & rollback"
+SANDBOX="$(mktemp -d)"
+SERVER_PID=""
+cleanup_sandbox() {
+  if [[ -n "${SERVER_PID}" ]]; then
+    kill "${SERVER_PID}" 2>/dev/null || true
+    wait "${SERVER_PID}" 2>/dev/null || true
+  fi
+  rm -rf "${SANDBOX}"
+}
+trap cleanup_sandbox EXIT
+
+PORTS_FILE="${SANDBOX}/ports.json"
+STATE_FILE="${SANDBOX}/state.json"
+
+python3 - "${PORTS_FILE}" "${STATE_FILE}" <<'PY' &
+import hashlib, http.server, json, os, socketserver, sys, threading
+
+ports_file, state_file = sys.argv[1], sys.argv[2]
+
+good_bin = b"#!/bin/sh\necho mission-control-v0.1.0\n"
+good_sha = hashlib.sha256(good_bin).hexdigest()
+bad_bin = b"#!/bin/sh\necho tampered-binary\n"
+
+state = {
+    "mode": "good",
+    "api_auth_seen": False,
+    "s3_auth_leaked": False,
+    "health_calls": 0,
+}
+lock = threading.Lock()
+
+def persist_state():
+    tmp = state_file + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(state, f)
+    os.replace(tmp, state_file)
+
+class S3Handler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+    def do_GET(self):
+        with lock:
+            if self.headers.get("Authorization") is not None:
+                state["s3_auth_leaked"] = True
+                persist_state()
+            mode = state["mode"]
+
+        if mode == "chunked_overflow" and self.path == "/blob/sha":
+            # Stream > MAX_SHA256_BYTES (256 B) using chunked encoding without Content-Length.
+            self.send_response(200)
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            chunk = b"A" * 512
+            self.wfile.write(f"{len(chunk):x}\r\n".encode("ascii") + chunk + b"\r\n0\r\n\r\n")
+            return
+
+        if self.path == "/blob/bin":
+            body = bad_bin if mode == "bad_sha" else good_bin
+        elif self.path == "/blob/sha":
+            if mode == "bad_sha_path":
+                body = f"{good_sha}  /etc/passwd\n".encode("utf-8")
+            elif mode == "crlf_sha":
+                body = f"{good_sha}  mission-control-linux-x86_64\r\n".encode("utf-8")
+            else:
+                body = f"{good_sha}  mission-control-linux-x86_64\n".encode("utf-8")
+        else:
+            self.send_response(404)
+            self.end_headers()
+            return
+
+        self.send_response(200)
+        self.send_header("Content-Type", "application/octet-stream")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+s3_server = socketserver.TCPServer(("127.0.0.1", 0), S3Handler)
+s3_port = s3_server.server_address[1]
+
+class ApiHandler(http.server.BaseHTTPRequestHandler):
+    def log_message(self, fmt, *args):
+        pass
+    def do_POST(self):
+        if self.path.startswith("/__set_mode/"):
+            new_mode = self.path.split("/")[-1]
+            with lock:
+                state["mode"] = new_mode
+                state["health_calls"] = 0
+                state["s3_auth_leaked"] = False
+                persist_state()
+            self.send_response(204)
+            self.end_headers()
+            return
+        self.send_response(404)
+        self.end_headers()
+
+    def do_GET(self):
+        if self.path == "/health":
+            with lock:
+                state["health_calls"] += 1
+                calls = state["health_calls"]
+                mode = state["mode"]
+                persist_state()
+            if mode == "health_fail" or (mode == "good" and calls == 1):
+                body = b'{"status":"starting"}'
+                self.send_response(503)
+            else:
+                body = b'{"status": "ok", "protocol_version": 1}'
+                self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+
+        auth = self.headers.get("Authorization", "")
+        with lock:
+            if auth == "Bearer test_mock_token_12345":
+                state["api_auth_seen"] = True
+                persist_state()
+            mode = state["mode"]
+
+        if self.path in ("/repos/octocat/mission-control/releases/latest", "/repos/octocat/mission-control/releases/tags/v0.1.0"):
+            api_port = api_server.server_address[1]
+            if mode == "null_json":
+                payload = b"null"
+            elif mode == "dup_assets":
+                payload = json.dumps({
+                    "assets": [
+                        {"name": "mission-control-linux-x86_64", "url": f"http://127.0.0.1:{api_port}/repos/octocat/mission-control/releases/assets/101"},
+                        {"name": "mission-control-linux-x86_64", "url": f"http://127.0.0.1:{api_port}/repos/octocat/mission-control/releases/assets/103"},
+                        {"name": "mission-control-linux-x86_64.sha256", "url": f"http://127.0.0.1:{api_port}/repos/octocat/mission-control/releases/assets/102"},
+                    ]
+                }).encode("utf-8")
+            elif mode == "cross_origin_asset":
+                payload = json.dumps({
+                    "assets": [
+                        {"name": "mission-control-linux-x86_64", "url": f"http://127.0.0.1:{s3_port}/repos/octocat/mission-control/releases/assets/101"},
+                        {"name": "mission-control-linux-x86_64.sha256", "url": f"http://127.0.0.1:{s3_port}/repos/octocat/mission-control/releases/assets/102"},
+                    ]
+                }).encode("utf-8")
+            elif mode == "userinfo_ssrf":
+                payload = json.dumps({
+                    "assets": [
+                        {"name": "mission-control-linux-x86_64", "url": f"http://127.0.0.1:{api_port}@127.0.0.1:{s3_port}/repos/octocat/mission-control/releases/assets/101"},
+                        {"name": "mission-control-linux-x86_64.sha256", "url": f"http://127.0.0.1:{api_port}/repos/octocat/mission-control/releases/assets/102"},
+                    ]
+                }).encode("utf-8")
+            else:
+                payload = json.dumps({
+                    "tag_name": "v0.1.0",
+                    "assets": [
+                        {"name": "mission-control-linux-x86_64", "url": f"http://127.0.0.1:{api_port}/repos/octocat/mission-control/releases/assets/101"},
+                        {"name": "mission-control-linux-x86_64.sha256", "url": f"http://127.0.0.1:{api_port}/repos/octocat/mission-control/releases/assets/102"},
+                    ],
+                }).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+            return
+
+        if self.path == "/repos/octocat/mission-control/releases/assets/101":
+            target = "file:///etc/passwd" if mode == "file_redirect" else f"http://localhost:{s3_port}/blob/bin"
+            self.send_response(302)
+            self.send_header("Location", target)
+            self.end_headers()
+            return
+
+        if self.path == "/repos/octocat/mission-control/releases/assets/102":
+            self.send_response(302)
+            self.send_header("Location", f"http://localhost:{s3_port}/blob/sha")
+            self.end_headers()
+            return
+
+        self.send_response(404)
+        self.end_headers()
+
+api_server = socketserver.TCPServer(("127.0.0.1", 0), ApiHandler)
+api_port = api_server.server_address[1]
+
+persist_state()
+ports_tmp = ports_file + ".tmp"
+with open(ports_tmp, "w", encoding="utf-8") as f:
+    json.dump({"api_port": api_port, "s3_port": s3_port}, f)
+os.replace(ports_tmp, ports_file)
+
+t_s3 = threading.Thread(target=s3_server.serve_forever, daemon=True)
+t_s3.start()
+api_server.serve_forever()
+PY
+SERVER_PID=$!
+
+for _ in $(seq 1 30); do
+  [[ -f "${PORTS_FILE}" ]] && break
+  sleep 0.1
+done
+API_PORT="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["api_port"])' "${PORTS_FILE}")"
+
+OPT_DIR="${SANDBOX}/opt/mission-control"
+mkdir -p "${OPT_DIR}"
+printf 'original-v0.0.1-binary\n' > "${OPT_DIR}/app"
+chmod 0755 "${OPT_DIR}/app"
+
+# Single-quoted APP_PORT + shell-injection decoy confirms safe non-executing .env parsing!
+cat > "${OPT_DIR}/.env" <<EOF
+# safe comment
+APP_PORT='${API_PORT}'
+DECOY=\$(touch ${SANDBOX}/pwned)
+EOF
+
+TOKEN_FILE="${SANDBOX}/gh-release.token"
+printf 'test_mock_token_12345\n' > "${TOKEN_FILE}"
+chmod 600 "${TOKEN_FILE}"
+
+MOCK_SYSTEMCTL="${SANDBOX}/mock-systemctl"
+RESTART_LOG="${SANDBOX}/systemctl.log"
+cat > "${MOCK_SYSTEMCTL}" <<EOF
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >> "${RESTART_LOG}"
+EOF
+chmod 0755 "${MOCK_SYSTEMCTL}"
+
+run_deploy() {
+  GITHUB_REPO="octocat/mission-control" \
+  OPT_DIR="${OPT_DIR}" \
+  TOKEN_FILE="${TOKEN_FILE}" \
+  ENV_FILE="${OPT_DIR}/.env" \
+  GITHUB_API_BASE="http://127.0.0.1:${API_PORT}" \
+  SYSTEMCTL_BIN="${MOCK_SYSTEMCTL}" \
+  USE_SUDO=0 \
+  ALLOW_INSECURE_HTTP=1 \
+  HEALTH_RETRY_DELAY_SEC=0 \
+  bash "${DEPLOY_SCRIPT}" "$@"
+}
+
+# Negative: multi-line token & world-readable token rejected before any network call
+BAD_TOKEN="${SANDBOX}/bad.token"
+printf 'line1\nline2\n' > "${BAD_TOKEN}"
+chmod 600 "${BAD_TOKEN}"
+assert_exit 1 "multi-line token" env TOKEN_FILE="${BAD_TOKEN}" GITHUB_REPO="octocat/mission-control" OPT_DIR="${OPT_DIR}" ENV_FILE="${OPT_DIR}/.env" GITHUB_API_BASE="http://127.0.0.1:${API_PORT}" ALLOW_INSECURE_HTTP=1 bash "${DEPLOY_SCRIPT}"
+
+printf 'valid_token\n' > "${BAD_TOKEN}"
+chmod 644 "${BAD_TOKEN}"
+assert_exit 1 "world-readable token" env TOKEN_FILE="${BAD_TOKEN}" GITHUB_REPO="octocat/mission-control" OPT_DIR="${OPT_DIR}" ENV_FILE="${OPT_DIR}/.env" GITHUB_API_BASE="http://127.0.0.1:${API_PORT}" ALLOW_INSECURE_HTTP=1 bash "${DEPLOY_SCRIPT}"
+
+# Negative: invalid APP_PORT fails BEFORE swap (exit 1, app untouched)
+assert_exit 1 "bad APP_PORT before swap" env APP_PORT="notaport" GITHUB_REPO="octocat/mission-control" OPT_DIR="${OPT_DIR}" ENV_FILE="${OPT_DIR}/.env" GITHUB_API_BASE="http://127.0.0.1:${API_PORT}" ALLOW_INSECURE_HTTP=1 bash "${DEPLOY_SCRIPT}"
+[[ "$(cat "${OPT_DIR}/app")" == "original-v0.0.1-binary" ]]
+
+# Negative: cross-origin asset URL & userinfo SSRF rejected with ZERO token leak to S3
+for bad_mode in cross_origin_asset userinfo_ssrf null_json dup_assets file_redirect chunked_overflow; do
+  curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/${bad_mode}"
+  assert_exit 1 "mode ${bad_mode}" run_deploy v0.1.0
+  [[ "$(cat "${OPT_DIR}/app")" == "original-v0.0.1-binary" ]]
+  python3 -c 'import json,sys; st=json.load(open(sys.argv[1])); assert st["s3_auth_leaked"] is False, st' "${STATE_FILE}"
+done
+
+# Oracle 5: Bad SHA256, malicious path .sha256, and CRLF .sha256 all abort with exit 2 and preserve app
+for sha_mode in bad_sha bad_sha_path crlf_sha; do
+  curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/${sha_mode}"
+  assert_exit 2 "mode ${sha_mode}" run_deploy v0.1.0
+  [[ "$(cat "${OPT_DIR}/app")" == "original-v0.0.1-binary" ]]
+done
+
+# Oracle 6: Happy-path pull (API -> cross-host localhost S3 redirect, no auth leak, 503->200 retry, spaced JSON)
+curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/good"
+run_deploy v0.1.0
+
+[[ -x "${OPT_DIR}/app" ]]
+grep -q "mission-control-v0.1.0" "${OPT_DIR}/app"
+[[ "$(cat "${OPT_DIR}/app.prev")" == "original-v0.0.1-binary" ]]
+grep -q "^restart mission-control$" "${RESTART_LOG}"
+[[ ! -e "${SANDBOX}/pwned" ]]
+[[ "$(find "${OPT_DIR}/tmp" -mindepth 1 | wc -l)" -eq 0 ]]
+
+python3 -c '
+import json, sys
+st = json.load(open(sys.argv[1]))
+assert st["api_auth_seen"] is True, f"expected Authorization header on GitHub API call: {st}"
+assert st["s3_auth_leaked"] is False, f"Authorization header leaked to redirected S3 host: {st}"
+assert st["health_calls"] == 2, f"expected 1 transient 503 + 1 healthy 200 retry: {st}"
+' "${STATE_FILE}"
+
+# Verify BIND_ADDR precedence in .env over APP_PORT
+cat > "${OPT_DIR}/.env" <<EOF
+APP_PORT=1
+BIND_ADDR="127.0.0.1:${API_PORT}"
+EOF
+curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/good"
+run_deploy latest
+
+# Oracle 7a: Healthcheck exhaustion exits 3 and prints rollback command
+curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/health_fail"
+set +e
+fail_out="$(run_deploy latest 2>&1)"
+rc_health=$?
+set -e
+[[ "${rc_health}" -eq 3 ]] || { echo "FAIL: expected exit 3 on healthcheck failure, got ${rc_health}" >&2; exit 1; }
+printf '%s\n' "${fail_out}" | grep -q "mv -f ${OPT_DIR}/app.prev ${OPT_DIR}/app"
+
+# Oracle 7b: Failed systemctl restart exits 3 and prints rollback command
+FAIL_SYSTEMCTL="${SANDBOX}/fail-systemctl"
+printf '#!/usr/bin/env bash\nexit 1\n' > "${FAIL_SYSTEMCTL}"
+chmod 0755 "${FAIL_SYSTEMCTL}"
+curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/good"
+set +e
+restart_fail_out="$(
+  GITHUB_REPO="octocat/mission-control" \
+  OPT_DIR="${OPT_DIR}" \
+  TOKEN_FILE="${TOKEN_FILE}" \
+  ENV_FILE="${OPT_DIR}/.env" \
+  GITHUB_API_BASE="http://127.0.0.1:${API_PORT}" \
+  SYSTEMCTL_BIN="${FAIL_SYSTEMCTL}" \
+  USE_SUDO=0 \
+  ALLOW_INSECURE_HTTP=1 \
+  HEALTH_RETRY_DELAY_SEC=0 \
+  bash "${DEPLOY_SCRIPT}" latest 2>&1
+)"
+rc_restart=$?
+set -e
+[[ "${rc_restart}" -eq 3 ]] || { echo "FAIL: expected exit 3 on restart failure, got ${rc_restart}" >&2; exit 1; }
+printf '%s\n' "${restart_fail_out}" | grep -q "mv -f ${OPT_DIR}/app.prev ${OPT_DIR}/app"
+
+echo "==> All Spec 06 deploy acceptance & red-team oracles passed."
