@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Rust Systems Mission Control — Live Telemetry &amp; Load Arena</title>
+    <title>Rust Systems Mission Control — Live Telemetry &amp; Tail-Latency Lab</title>
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
   <body>
@@ -74,7 +74,7 @@
               <span class="nav-code">00</span>
               <span class="nav-text">
                 <span class="nav-name">00_OVERVIEW.md</span>
-                <span class="nav-desc">2-min Fast-Track Profile</span>
+                <span class="nav-desc">System Overview &amp; Spec</span>
               </span>
             </button>
 
@@ -125,67 +125,67 @@
         <main class="stage-main">
           <div id="global-notice" class="notice-bar" hidden role="status" aria-live="polite"></div>
 
-          <!-- TAB 00: RECRUITER FAST-TRACK OVERVIEW -->
-          <section id="panel-overview" class="stage-panel" aria-label="Fast-Track Engineering Overview">
-            <div class="hero-card">
-              <div class="hero-eyebrow mono">THE WEBSITE IS THE PORTFOLIO • RUST SYSTEMS ENGINEERING</div>
-              <h1 class="hero-title">Interactive Mission Control &amp; Tail-Latency Load Arena</h1>
-              <p class="hero-lead">
-                This single static Rust binary proves systems-engineering fundamentals live in production:
-                strict dual-runtime isolation, lock-free global allocation telemetry at 100&nbsp;ms cadence,
-                HDR Histogram tail latencies (p50/p95/p99/p99.9), and zero-copy <code>rkyv</code> verification under
-                a fair multiplayer queue.
-              </p>
-              <div class="hero-actions">
-                <button id="btn-launch-arena" type="button" class="btn btn-primary">
-                  Open 01_LOAD_ARENA &rarr;
-                </button>
-                <span class="hero-hint mono">Runs live on isolated rt-workload • 5s hard cap • 64 MiB pre-allocated arena</span>
+          <!-- TAB 00: MISSION CONTROL DEMO PROJECT OVERVIEW -->
+          <section id="panel-overview" class="stage-panel" aria-label="Mission Control System Overview">
+            <div class="portfolio-hero">
+              <div class="hero-top-row">
+                <span class="availability-pill mono">
+                  <span class="pulse-dot" aria-hidden="true"></span>
+                  <span id="overview-status">LIVE PRODUCTION DEMO • RUST 2024</span>
+                </span>
+                <span id="overview-meta" class="hero-meta mono">SINGLE STATIC MUSL BINARY • DUAL TOKIO RUNTIMES • 10 Hz HUD</span>
               </div>
+
+              <h1 id="overview-title" class="hero-name">Rust Systems Mission Control</h1>
+              <p id="overview-subtitle" class="hero-tagline">
+                Interactive live telemetry, runtime isolation, and tail-latency benchmarking on a compact Linux VPS.
+              </p>
+              <p id="overview-desc" class="hero-lead">
+                Watch real process heap allocations and Linux VmRSS stream every 100 ms while running isolated Load Arena benchmarks.
+              </p>
+
+              <div class="hero-actions">
+                <button id="btn-launch-arena" type="button" class="btn btn-primary btn-lg">
+                  Launch 01_LOAD_ARENA &rarr;
+                </button>
+                <div id="overview-links" class="profile-links"></div>
+              </div>
+
+              <div id="overview-author" class="hero-author mono">Built by Korn-aphichit Ngaopan (@izenberk)</div>
             </div>
 
-            <div class="pillar-grid">
-              <article class="info-card">
-                <h2 class="card-title">1. Control vs. Workload Isolation</h2>
-                <p class="card-body">
-                  Two independent Tokio runtimes run inside one process: <code>rt-control</code> serves HTTP/WS
-                  and the 100&nbsp;ms HUD ticker while <code>rt-workload</code> executes heavy benchmarks with
-                  cooperative cancellation and an independent 5&nbsp;s watchdog.
-                </p>
-              </article>
+            <!-- Live Systems Architecture Metrics -->
+            <div id="overview-metrics-grid" class="proof-grid" aria-label="Systems Engineering Metrics"></div>
 
-              <article class="info-card">
-                <h2 class="card-title">2. Zero-GC &amp; Live Allocator Telemetry</h2>
-                <p class="card-body">
-                  A custom <code>#[global_allocator]</code> wrapper tracks exact heap bytes and allocation/deallocation
-                  rates via lock-free atomics alongside Linux <code>/proc/self/status</code> OS RSS—watch heap usage
-                  rise during a JSON run and drop cleanly on completion.
-                </p>
-              </article>
+            <!-- Interactive Lab Modules Bento Grid -->
+            <section class="section-block" aria-label="Interactive Lab Modules">
+              <div class="section-heading-row">
+                <h2 class="section-heading">Interactive Lab Modules</h2>
+                <span class="mono muted">01_MODULES</span>
+              </div>
+              <div id="overview-modules-grid" class="bento-grid"></div>
+            </section>
 
-              <article class="info-card">
-                <h2 class="card-title">3. Tail Latency First (HDR Histogram)</h2>
-                <p class="card-body">
-                  Averages hide lock convoys and jitter. Every benchmark records microsecond operation latency into
-                  pre-allocated HDR Histograms and enforces monotonic <code>p50 &le; p95 &le; p99 &le; p99.9 &le; max</code>
-                  across Rust and TypeScript contracts.
-                </p>
-              </article>
+            <!-- Public Safety Guardrails -->
+            <section class="section-block" aria-label="Public Safety Guardrails">
+              <div class="section-heading-row">
+                <h2 class="section-heading">Fail-Closed Production Guardrails</h2>
+                <span class="mono muted">02_SAFETY_BOUNDS</span>
+              </div>
+              <div id="overview-guardrails-grid" class="guardrail-grid"></div>
+            </section>
 
-              <article class="info-card">
-                <h2 class="card-title">4. Fail-Closed Public Guardrails</h2>
-                <p class="card-body">
-                  Built for hostile public traffic: trusted-proxy IP extraction (<code>CF-Connecting-IP</code> /
-                  <code>XFF</code>), 200 viewer cap, 5 connections/IP, 32-deep FIFO queue, 1 job/IP/5s rate limit,
-                  16&nbsp;KiB WS ingress cap, and 10&nbsp;s slow-viewer eviction.
-                </p>
-              </article>
-            </div>
+            <!-- Dual-Runtime Architecture & Crate Boundaries -->
+            <section class="section-block" aria-label="Dual-Runtime Architecture">
+              <div class="section-heading-row">
+                <h2 class="section-heading">Under the Hood — Process &amp; Crate Architecture</h2>
+                <span class="mono muted">03_ARCHITECTURE</span>
+              </div>
 
-            <div class="arch-grid">
-              <section class="info-card">
-                <h2 class="card-title">Dual-Runtime Process Architecture</h2>
-                <pre class="arch-diagram mono">+----------------------------------------------------------------------+
+              <div class="arch-grid">
+                <section class="info-card">
+                  <h3 class="card-title">Dual-Runtime Process Architecture</h3>
+                  <pre class="arch-diagram mono">+----------------------------------------------------------------------+
 | Browser Mission Control UI (Zero-Dep TS + HiDPI Canvas, rust-embed)  |
 +----------------------------------+-----------------------------------+
                                    | HTTP/WS (v1 JSON, &lt;=16 KiB ingress)
@@ -200,34 +200,35 @@
 | - Exact Heap Bytes &amp; ops/sec     |  | - Pre-allocated &lt;=64 MiB Arena |
 | - Linux VmRSS (or N/A fallback)  |  | - Contention &amp; Serialization   |
 +----------------------------------+  +--------------------------------+</pre>
-              </section>
+                </section>
 
-              <section class="info-card">
-                <h2 class="card-title">Workspace Crate Boundaries (Phase 1)</h2>
-                <dl class="crate-list mono">
-                  <div class="crate-row">
-                    <dt>protocol-schema</dt>
-                    <dd>Versioned WS contracts, fail-closed codecs, rkyv bytecheck, ts-rs parity</dd>
-                  </div>
-                  <div class="crate-row">
-                    <dt>telemetry-alloc</dt>
-                    <dd>TrackingAllocator (GlobalAlloc), Relaxed atomics, Linux /proc RSS</dd>
-                  </div>
-                  <div class="crate-row">
-                    <dt>lab-loadtest</dt>
-                    <dd>Mutex/RwLock/Lock-Free &amp; serde_json/rkyv targets, HDR Histogram</dd>
-                  </div>
-                  <div class="crate-row">
-                    <dt>server-control</dt>
-                    <dd>Dual runtimes, fair multiplayer queue, slow-viewer cutoff, rust-embed</dd>
-                  </div>
-                  <div class="crate-row">
-                    <dt>web-ui</dt>
-                    <dd>Zero-runtime-dep TypeScript SPA, bounded ring buffers, HiDPI Canvas</dd>
-                  </div>
-                </dl>
-              </section>
-            </div>
+                <section class="info-card">
+                  <h3 class="card-title">Workspace Crate Boundaries (Phase 1)</h3>
+                  <dl class="crate-list mono">
+                    <div class="crate-row">
+                      <dt>protocol-schema</dt>
+                      <dd>Versioned WS contracts, fail-closed codecs, rkyv bytecheck, ts-rs parity</dd>
+                    </div>
+                    <div class="crate-row">
+                      <dt>telemetry-alloc</dt>
+                      <dd>TrackingAllocator (GlobalAlloc), Relaxed atomics, Linux /proc RSS</dd>
+                    </div>
+                    <div class="crate-row">
+                      <dt>lab-loadtest</dt>
+                      <dd>Mutex/RwLock/Lock-Free &amp; serde_json/rkyv targets, HDR Histogram</dd>
+                    </div>
+                    <div class="crate-row">
+                      <dt>server-control</dt>
+                      <dd>Dual runtimes, fair multiplayer queue, slow-viewer cutoff, rust-embed</dd>
+                    </div>
+                    <div class="crate-row">
+                      <dt>web-ui</dt>
+                      <dd>Zero-runtime-dep TypeScript SPA, bounded ring buffers, HiDPI Canvas</dd>
+                    </div>
+                  </dl>
+                </section>
+              </div>
+            </section>
           </section>
 
           <!-- TAB 01: INTERACTIVE LOAD ARENA -->

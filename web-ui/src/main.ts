@@ -1,6 +1,7 @@
 import { MissionControlWsClient, resolveWebSocketUrl } from "./net/wsClient";
 import { createInitialState, reduceState, type MissionControlState, type StoreEvent } from "./state/store";
 import { MissionControlView } from "./ui/missionControlView";
+import { renderProjectOverview } from "./ui/overviewRenderer";
 
 function bootstrap(): void {
   let state: MissionControlState = createInitialState();
@@ -32,6 +33,7 @@ function bootstrap(): void {
     },
   });
 
+  renderProjectOverview((tab) => dispatch({ type: "select_tab", tab }));
   view.scheduleRender(state);
   wsClient.start();
 }
