@@ -1,0 +1,16 @@
+[package]
+name = "lab-loadtest"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+hdrhistogram.workspace = true
+protocol-schema = { path = "../protocol-schema" }
+rkyv.workspace = true
+serde_json.workspace = true
+telemetry-alloc = { path = "../telemetry-alloc" }
+thiserror.workspace = true
+
+[lints]
+workspace = true
