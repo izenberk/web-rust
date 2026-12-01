@@ -12,6 +12,7 @@ axum.workspace = true
 futures-util.workspace = true
 lab-loadtest = { path = "../lab-loadtest" }
 protocol-schema = { path = "../protocol-schema" }
+rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 telemetry-alloc = { path = "../telemetry-alloc" }

@@ -750,7 +750,7 @@ async fn redteam_http_healthz_ws_cancel_happy_path_and_trace_streaming() {
         .await
         .expect("read root");
     assert!(root_resp.starts_with("HTTP/1.1 200 OK"));
-    assert!(root_resp.contains("server-control online"));
+    assert!(root_resp.contains("MISSION CONTROL"));
 
     // 2. Verify CancelQueuedJob happy path broadcasts shifted QueueStatus to spectator.
     let mut active_owner = connect_ws(&url, Some("198.51.100.81")).await.expect("a");

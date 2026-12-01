@@ -1,6 +1,17 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+if [[ -f "web-ui/package.json" ]]; then
+  echo "==> TypeScript (web-ui): typecheck, lint, test, and build"
+  (
+    cd web-ui
+    npm run --if-present typecheck
+    npm run --if-present lint
+    npm run --if-present test
+    npm run --if-present build
+  )
+fi
+
 echo "==> Rust: format check"
 cargo fmt --all -- --check
 
@@ -9,15 +20,5 @@ cargo clippy --workspace --all-targets -- -D warnings
 
 echo "==> Rust: test suite"
 cargo test --workspace
-
-if [[ -f "web-ui/package.json" ]]; then
-  echo "==> TypeScript (web-ui): typecheck & checks"
-  (
-    cd web-ui
-    npm run --if-present typecheck
-    npm run --if-present lint
-    npm run --if-present test
-  )
-fi
 
 echo "==> All quality gates passed."

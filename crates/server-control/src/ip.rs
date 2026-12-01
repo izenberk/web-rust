@@ -107,21 +107,34 @@ impl IpCidr {
     }
 }
 
+/// Reverse-proxy forwarding headers inspected when the TCP peer is in `trusted_proxies`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ForwardingHeaders<'a> {
+    /// Cloudflare authoritative client IP header (`CF-Connecting-IP`), highest precedence.
+    pub cf_connecting_ip: Option<&'a str>,
+    /// Standard comma-separated proxy hop chain (`X-Forwarded-For`).
+    pub x_forwarded_for: Option<&'a str>,
+    /// Single-hop proxy header (`X-Real-IP`), lowest precedence.
+    pub x_real_ip: Option<&'a str>,
+}
+
 /// Resolves the canonical client IP for rate limiting and connection caps.
 ///
 /// 1. If `peer` is not in `trusted`, immediately ignores forwarding headers and returns `peer`.
-/// 2. If `peer` is trusted and `X-Forwarded-For` is present:
-///    - If `len > MAX_HEADER_VALUE_BYTES`, fails closed directly to `peer` (does not fall through
-///      to `X-Real-IP`, preventing header-overflow spoofing behind XFF-only proxies).
+/// 2. If `peer` is trusted and `CF-Connecting-IP` is present:
+///    - Validates length (`<= MAX_HEADER_VALUE_BYTES`), parses `IpAddr`, canonicalizes, and
+///      requires the resolved IP not to be a trusted proxy.
+///    - On any failure, fails closed directly to `peer` (never falling through to `XFF`/`X-Real-IP`).
+/// 3. Else if `X-Forwarded-For` is present:
+///    - If `len > MAX_HEADER_VALUE_BYTES`, fails closed directly to `peer`.
 ///    - Walks up to [`MAX_XFF_HOPS`] comma-separated entries right-to-left and returns the
 ///      rightmost valid IP not in `trusted` (failing closed to `peer` on malformed hops).
-/// 3. Else (when `X-Forwarded-For` is absent), falls back to `X-Real-IP` if valid, within cap,
-///    and not itself a trusted proxy; otherwise returns canonical `peer`.
+/// 4. Else (when both `CF-Connecting-IP` and `X-Forwarded-For` are absent), falls back to
+///    `X-Real-IP` if valid, within cap, and not itself a trusted proxy; otherwise returns `peer`.
 #[must_use]
-pub fn extract_client_ip(
+pub fn extract_client_ip_from_headers(
     peer: IpAddr,
-    xff: Option<&str>,
-    x_real_ip: Option<&str>,
+    headers: ForwardingHeaders<'_>,
     trusted: &[IpCidr],
 ) -> IpAddr {
     let canonical_peer = peer.to_canonical();
@@ -129,7 +142,21 @@ pub fn extract_client_ip(
         return canonical_peer;
     }
 
-    if let Some(raw_xff) = xff {
+    if let Some(raw_cf) = headers.cf_connecting_ip {
+        if raw_cf.len() > MAX_HEADER_VALUE_BYTES {
+            return canonical_peer;
+        }
+        let Ok(parsed) = raw_cf.trim().parse::<IpAddr>() else {
+            return canonical_peer;
+        };
+        let canonical_cf = parsed.to_canonical();
+        if is_trusted(canonical_cf, trusted) {
+            return canonical_peer;
+        }
+        return canonical_cf;
+    }
+
+    if let Some(raw_xff) = headers.x_forwarded_for {
         if raw_xff.len() > MAX_HEADER_VALUE_BYTES {
             return canonical_peer;
         }
@@ -148,7 +175,7 @@ pub fn extract_client_ip(
         return canonical_peer;
     }
 
-    if let Some(raw_real) = x_real_ip
+    if let Some(raw_real) = headers.x_real_ip
         && raw_real.len() <= MAX_HEADER_VALUE_BYTES
         && let Ok(parsed) = raw_real.trim().parse::<IpAddr>()
     {
@@ -159,6 +186,25 @@ pub fn extract_client_ip(
     }
 
     canonical_peer
+}
+
+/// Backward-compatible wrapper inspecting `X-Forwarded-For` and `X-Real-IP` without `CF-Connecting-IP`.
+#[must_use]
+pub fn extract_client_ip(
+    peer: IpAddr,
+    xff: Option<&str>,
+    x_real_ip: Option<&str>,
+    trusted: &[IpCidr],
+) -> IpAddr {
+    extract_client_ip_from_headers(
+        peer,
+        ForwardingHeaders {
+            cf_connecting_ip: None,
+            x_forwarded_for: xff,
+            x_real_ip,
+        },
+        trusted,
+    )
 }
 
 fn is_trusted(ip: IpAddr, trusted: &[IpCidr]) -> bool {

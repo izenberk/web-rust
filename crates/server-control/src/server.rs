@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::State;
-use axum::http::{StatusCode, header};
-use axum::response::IntoResponse;
+use axum::http::{StatusCode, Uri, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use lab_loadtest::LoadArena;
 use protocol_schema::{PROTOCOL_VERSION, TraceLogEvent};
@@ -15,6 +15,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 
+use crate::assets::{serve_embedded_asset, serve_embedded_index};
 use crate::config::ServerConfig;
 use crate::error::ServerControlError;
 use crate::hub::{AllocSnapshotFn, ControlHub, run_telemetry_loop, run_workload_coordinator};
@@ -29,17 +30,23 @@ struct HealthResponse {
     active_job_id: Option<u64>,
 }
 
-/// Builds the Phase 1 Control Plane Axum router (`GET /`, `GET /healthz`, `GET /ws`).
+/// Builds the Phase 1 Control Plane Axum router (`GET /`, `/health`, `/healthz`, `/ws`, `/{*path}`).
 pub fn build_router(hub: Arc<ControlHub>) -> Router {
     Router::new()
         .route("/", get(root_handler))
+        .route("/health", get(healthz_handler))
         .route("/healthz", get(healthz_handler))
         .route("/ws", get(ws_upgrade_handler))
+        .route("/{*path}", get(asset_handler))
         .with_state(hub)
 }
 
-async fn root_handler() -> &'static str {
-    "mission-control server-control online (ws: /ws, health: /healthz)"
+async fn root_handler() -> Response {
+    serve_embedded_index()
+}
+
+async fn asset_handler(uri: Uri) -> Response {
+    serve_embedded_asset(uri.path())
 }
 
 async fn healthz_handler(State(hub): State<Arc<ControlHub>>) -> impl IntoResponse {

@@ -10,6 +10,7 @@
     )
 )]
 
+pub mod assets;
 pub mod config;
 pub mod error;
 pub mod hub;
@@ -71,10 +72,20 @@ pub const WORKLOAD_RT_WORKER_THREADS: usize = 1;
 /// Number of blocking coordinator threads in `rt-workload` (single active heavy job).
 pub const WORKLOAD_RT_MAX_BLOCKING_THREADS: usize = 1;
 
-pub use config::ServerConfig;
+/// Maximum permitted relative URL path byte length for embedded static UI assets.
+pub const MAX_ASSET_PATH_BYTES: usize = 256;
+
+/// Default TCP port used when neither `BIND_ADDR` nor `APP_PORT` is set.
+pub const DEFAULT_APP_PORT: u16 = 8080;
+
+pub use assets::{
+    CONTENT_SECURITY_POLICY, EmbeddedUiAssets, build_index_response, cache_control_for_path,
+    content_type_for_path, sanitize_asset_path, serve_embedded_asset, serve_embedded_index,
+};
+pub use config::{ServerConfig, parse_bind_env};
 pub use error::ServerControlError;
 pub use hub::{AllocSnapshotFn, ControlHub};
-pub use ip::{IpCidr, extract_client_ip};
+pub use ip::{ForwardingHeaders, IpCidr, extract_client_ip, extract_client_ip_from_headers};
 pub use runtime::DualRuntime;
 pub use scheduler::{
     CancelOutcome, ConnectionId, ConnectionRejectReason, QueuedJob, Scheduler, SubmitOutcome,

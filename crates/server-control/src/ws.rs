@@ -21,7 +21,7 @@ use tokio::sync::{broadcast, mpsc};
 use tokio::time::MissedTickBehavior;
 
 use crate::hub::ControlHub;
-use crate::ip::extract_client_ip;
+use crate::ip::{ForwardingHeaders, extract_client_ip_from_headers};
 use crate::scheduler::{ConnectionId, ConnectionRejectReason};
 use crate::trace::truncate_utf8;
 use crate::{CONTROL_MAILBOX_CAPACITY, MAX_CONSECUTIVE_PROTOCOL_ERRORS};
@@ -49,14 +49,13 @@ pub async fn ws_upgrade_handler(
     headers: HeaderMap,
     State(hub): State<Arc<ControlHub>>,
 ) -> Response {
-    let xff = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok());
-    let x_real_ip = headers.get("x-real-ip").and_then(|v| v.to_str().ok());
-    let client_ip = extract_client_ip(
-        peer_addr.ip(),
-        xff,
-        x_real_ip,
-        &hub.config().trusted_proxies,
-    );
+    let forwarding = ForwardingHeaders {
+        cf_connecting_ip: extract_single_header(&headers, "cf-connecting-ip"),
+        x_forwarded_for: extract_single_header(&headers, "x-forwarded-for"),
+        x_real_ip: extract_single_header(&headers, "x-real-ip"),
+    };
+    let client_ip =
+        extract_client_ip_from_headers(peer_addr.ip(), forwarding, &hub.config().trusted_proxies);
 
     let conn_id = match hub.reserve_connection(client_ip) {
         Ok(id) => id,
@@ -81,6 +80,22 @@ pub async fn ws_upgrade_handler(
     ws.max_message_size(MAX_CLIENT_FRAME_BYTES)
         .max_frame_size(MAX_CLIENT_FRAME_BYTES)
         .on_upgrade(move |socket| handle_ws_connection(socket, guard))
+}
+
+/// Extracts a single valid UTF-8 header value; returns `Some("")` on duplicate header lines
+/// (including duplicate `X-Forwarded-For` lines) or non-UTF-8 bytes so downstream IP resolution
+/// fails closed to the proxy peer IP rather than falling through to weaker headers or permitting
+/// header-splitting spoofing.
+fn extract_single_header<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let mut values = headers.get_all(name).iter();
+    let first = values.next()?;
+    if values.next().is_some() {
+        return Some("");
+    }
+    match first.to_str() {
+        Ok(s) => Some(s),
+        Err(_) => Some(""),
+    }
 }
 
 async fn handle_ws_connection(socket: WebSocket, guard: ConnectionGuard) {

@@ -7,8 +7,9 @@ use lab_loadtest::RunnerConfig;
 use crate::error::ServerControlError;
 use crate::ip::IpCidr;
 use crate::{
-    CONTROL_RT_MAX_THREADS, JOB_RATE_LIMIT_MS, MAX_CONCURRENT_VIEWERS, MAX_CONNECTIONS_PER_IP,
-    MAX_QUEUE_DEPTH, MAX_TRUSTED_PROXIES, SLOW_VIEWER_TIMEOUT_MS, TELEMETRY_INTERVAL_MS,
+    CONTROL_RT_MAX_THREADS, DEFAULT_APP_PORT, JOB_RATE_LIMIT_MS, MAX_CONCURRENT_VIEWERS,
+    MAX_CONNECTIONS_PER_IP, MAX_QUEUE_DEPTH, MAX_TRUSTED_PROXIES, SLOW_VIEWER_TIMEOUT_MS,
+    TELEMETRY_INTERVAL_MS,
 };
 
 const MIN_RATE_LIMIT_MS: u64 = 100;
@@ -54,7 +55,7 @@ impl Default for ServerConfig {
         }
 
         Self {
-            bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 8080),
+            bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), DEFAULT_APP_PORT),
             trusted_proxies,
             runner: RunnerConfig::default(),
             max_viewers: MAX_CONCURRENT_VIEWERS,
@@ -119,42 +120,119 @@ impl ServerConfig {
     /// Loads optional overrides from environment variables and validates the result.
     ///
     /// Supported variables:
-    /// - `BIND_ADDR` (default `127.0.0.1:8080`)
+    /// - `BIND_ADDR` (highest precedence `ip:port`; overrides `APP_HOST`/`APP_PORT`)
+    /// - `APP_HOST` (default `127.0.0.1`, literal IP address)
+    /// - `APP_PORT` (default `8080`, `1..=65535`)
     /// - `TRUSTED_PROXIES` (comma-separated CIDRs; empty disables forwarding headers)
     /// - `CONTROL_WORKER_THREADS` (`1..=2`)
     /// - `WORKLOAD_MAX_THREADS` (`1..=8`)
     pub fn from_env() -> Result<Self, ServerControlError> {
         let mut cfg = Self::default();
 
-        if let Ok(raw_bind) = std::env::var("BIND_ADDR") {
-            let trimmed = raw_bind.trim();
-            if !trimmed.is_empty() {
-                cfg.bind_addr = trimmed.parse::<SocketAddr>().map_err(|_| {
-                    ServerControlError::InvalidConfig {
-                        field: "bind_addr",
-                        actual: 0,
-                        min: 1,
-                        max: 1,
-                    }
-                })?;
-            }
-        }
+        let raw_bind = read_optional_env("BIND_ADDR", "bind_addr")?;
+        let raw_host = read_optional_env("APP_HOST", "app_host")?;
+        let raw_port = read_optional_env("APP_PORT", "app_port")?;
+        cfg.bind_addr = parse_bind_env(
+            raw_bind.as_deref(),
+            raw_host.as_deref(),
+            raw_port.as_deref(),
+        )?;
 
-        if let Ok(raw_proxies) = std::env::var("TRUSTED_PROXIES") {
+        if let Some(raw_proxies) = read_optional_env("TRUSTED_PROXIES", "trusted_proxies")? {
             cfg.trusted_proxies = parse_trusted_proxies(&raw_proxies)?;
         }
 
-        if let Ok(raw_ctrl) = std::env::var("CONTROL_WORKER_THREADS") {
+        if let Some(raw_ctrl) =
+            read_optional_env("CONTROL_WORKER_THREADS", "control_worker_threads")?
+        {
             cfg.control_worker_threads = parse_env_usize("control_worker_threads", &raw_ctrl)?;
         }
 
-        if let Ok(raw_workers) = std::env::var("WORKLOAD_MAX_THREADS") {
+        if let Some(raw_workers) = read_optional_env("WORKLOAD_MAX_THREADS", "max_worker_threads")?
+        {
             cfg.runner.max_worker_threads = parse_env_usize("max_worker_threads", &raw_workers)?;
         }
 
         cfg.validate()?;
         Ok(cfg)
     }
+}
+
+fn read_optional_env(
+    name: &str,
+    field: &'static str,
+) -> Result<Option<String>, ServerControlError> {
+    match std::env::var(name) {
+        Ok(val) => Ok(Some(val)),
+        Err(std::env::VarError::NotPresent) => Ok(None),
+        Err(std::env::VarError::NotUnicode(_)) => Err(ServerControlError::InvalidConfig {
+            field,
+            actual: 0,
+            min: 1,
+            max: 1,
+        }),
+    }
+}
+
+/// Resolves the server bind address from `BIND_ADDR` (highest precedence) or `APP_HOST`/`APP_PORT`.
+pub fn parse_bind_env(
+    bind_addr: Option<&str>,
+    app_host: Option<&str>,
+    app_port: Option<&str>,
+) -> Result<SocketAddr, ServerControlError> {
+    if let Some(raw_bind) = bind_addr {
+        let trimmed = raw_bind.trim();
+        if !trimmed.is_empty() {
+            return trimmed
+                .parse::<SocketAddr>()
+                .map_err(|_| ServerControlError::InvalidConfig {
+                    field: "bind_addr",
+                    actual: 0,
+                    min: 1,
+                    max: 1,
+                });
+        }
+    }
+
+    let host = match app_host.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw_host) => {
+            raw_host
+                .parse::<IpAddr>()
+                .map_err(|_| ServerControlError::InvalidConfig {
+                    field: "app_host",
+                    actual: 0,
+                    min: 1,
+                    max: 1,
+                })?
+        }
+        None => IpAddr::V4(Ipv4Addr::LOCALHOST),
+    };
+
+    let port = match app_port.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(raw_port) => {
+            let parsed = raw_port.parse::<u16>().map_err(|_| {
+                let actual = raw_port.parse::<u64>().unwrap_or(0);
+                ServerControlError::InvalidConfig {
+                    field: "app_port",
+                    actual,
+                    min: 1,
+                    max: u64::from(u16::MAX),
+                }
+            })?;
+            if parsed == 0 {
+                return Err(ServerControlError::InvalidConfig {
+                    field: "app_port",
+                    actual: 0,
+                    min: 1,
+                    max: u64::from(u16::MAX),
+                });
+            }
+            parsed
+        }
+        None => DEFAULT_APP_PORT,
+    };
+
+    Ok(SocketAddr::new(host, port))
 }
 
 /// Parses a comma-separated list of trusted proxy CIDRs (bounded by [`MAX_TRUSTED_PROXIES`]).
