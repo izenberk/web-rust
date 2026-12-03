@@ -2,3 +2,6 @@
 /web-ui/node_modules
 /web-ui/dist/*
 !/web-ui/dist/.gitkeep
+/.arlog/
+/.mcp.json
+
