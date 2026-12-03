@@ -37,7 +37,7 @@ export const DOCS_SECTIONS: readonly DocsSectionMeta[] = [
     path: "/docs/arlog",
     code: "DOC_01",
     label: "arlog v1.1 CLI & MCP",
-    description: "CLI reference (including report/md & update), 8 stdio JSON-RPC 2.0 MCP tools, exit codes, allowlist rules, and BLAKE3 integrity.",
+    description: "CLI reference (report/md, update, --tz display timezone), 8 stdio JSON-RPC 2.0 MCP tools, exit codes, allowlist rules, and BLAKE3 integrity.",
   },
   {
     id: "skills",
@@ -64,8 +64,8 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     title: "CLI Reference — Read, Report, Replay & OS-Verified Proofs",
     badge: "SAFE FOR AGENTS & HUMANS",
     summary:
-      "Read-only projections, Markdown reports, BLAKE3 chain verification, deterministic replay, and deny-by-default OS proof execution. All subcommands accept --workspace <PATH> and --branch <NAME> (except init and update).",
-    tags: ["CLI", "status", "report", "md", "verify", "prove", "replay", "tail"],
+      "Read-only projections, Markdown reports, BLAKE3 chain verification, deterministic replay, and deny-by-default OS proof execution. Global flags: --workspace <PATH>, --branch <NAME>, and --tz <OFFSET> (UTC, Z, or ±HH:MM in -12:00..=+14:00; overrides ARLOG_TZ & config.json display_tz; --branch/--tz rejected on init/update).",
+    tags: ["CLI", "status", "report", "md", "verify", "prove", "replay", "tail", "--tz", "timezone"],
     tableHeaders: ["Command", "Purpose", "Key Flags / Behavior"],
     tableRows: [
       {
@@ -149,7 +149,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
       {
         col1: "arlog update [--check]",
         col2: "Check for or install a checksum-verified release of arlog",
-        col3: "[--version TAG] [--force] [--install-dir DIR]; rejects --workspace/--branch",
+        col3: "[--version TAG] [--force] [--install-dir DIR]; rejects --workspace/--branch/--tz",
       },
     ],
   },
@@ -157,7 +157,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     id: "arlog-mcp-tools",
     section: "arlog",
     code: "ARLOG_03",
-    title: "MCP v1.0 Server (arlog v1.1.1) — 8 Daemonless stdio JSON-RPC Tools",
+    title: "MCP v1.0 Server (arlog v1.1.2) — 8 Daemonless stdio JSON-RPC Tools",
     badge: "TIER-1 AGENT_RECORDED",
     summary:
       "Run via `arlog mcp` (configured in .mcp.json). Enforces additionalProperties: false, <= 128 B identifiers, <= 65,536 B max event size, <= 16,384 B proof output snippet, and hot-reloads .arlog/config.json on every call.",
@@ -210,21 +210,23 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     id: "arlog-allowlist-exit-codes",
     section: "arlog",
     code: "ARLOG_04",
-    title: "Proof Allowlist Config & Exit Code Contract",
+    title: "Proof Allowlist, Display Timezone & Exit Code Contract",
     badge: "DENY-BY-DEFAULT",
     summary:
-      "Proof execution blocks shell wrappers (sh, bash, zsh, dash, fish, env, xargs, cmd, pwsh) so commands cannot smuggle arbitrary chained scripts. Configure direct binaries in .arlog/config.json.",
-    tags: ["config.json", "allowlist", "exit codes", "security", "sandbox"],
+      "Proof execution blocks shell wrappers (sh, bash, zsh, dash, fish, env, xargs, cmd, pwsh) so commands cannot smuggle arbitrary chained scripts. Configure direct binaries and optional display_tz in .arlog/config.json (precedence: --tz > ARLOG_TZ > config.json display_tz > UTC).",
+    tags: ["config.json", "allowlist", "display_tz", "ARLOG_TZ", "--tz", "exit codes", "security", "sandbox"],
     bullets: [
+      "Display Timezone: ledger events stay canonical UTC; set --tz +07:00, ARLOG_TZ=+07:00, or display_tz in .arlog/config.json for local display.",
       "Exit 0 — Success (Proof(GREEN), prove --allow-red on RED, or clean MCP EOF).",
       "Exit 1 — Runtime/I/O error, lock timeout, allowlist denial, or domain validation failure.",
-      "Exit 2 — CLI usage error, invalid flags/identifiers, or ambiguous approve --task.",
+      "Exit 2 — CLI usage error, invalid flags/identifiers/timezone, or ambiguous approve --task.",
       "Exit 3 — Integrity failure (BLAKE3 mismatch, corrupt log, halted branch) or Proof(RED) without --allow-red.",
     ],
     snippetTitle: ".arlog/config.json & Antigravity MCP Config Example",
-    snippet: `# 1. .arlog/config.json (direct binary allowlist — no shell wrappers)
+    snippet: `# 1. .arlog/config.json (direct binary allowlist + optional display_tz)
 {
   "schema_version": 1,
+  "display_tz": "+07:00",
   "allowlist": [
     { "program": "cargo", "allowed_arg_prefixes": ["fmt", "clippy", "test", "check"], "timeout_secs": 300 },
     { "program": "npm", "allowed_arg_prefixes": ["--prefix", "run"], "timeout_secs": 180 }
@@ -309,7 +311,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     tags: ["install", "skills", "global", "antigravity", "codex", "claude"],
     bullets: [
       "Default install target: ~/.gemini/config/skills/<skill-name>/SKILL.md (override with --skills-dir).",
-      "Works identically on Linux, macOS, and WSL via agent-skills-v1.1.1.tar.gz.",
+      "Works identically on Linux, macOS, and WSL via agent-skills-v1.1.2.tar.gz.",
       "Remove shadowed repo-local .agents/skills/ copies once global skills are installed so updates propagate everywhere.",
     ],
     snippetTitle: "Install Global Skills to Custom Directory",
@@ -388,7 +390,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     snippet: `# Run full repository quality gates (bundle verify + TS + Rust + deploy tests)
 ./scripts/quality-gates.sh
 
-# Refresh packaged arlog v1.1.1 + global skills bundle after updating tools
+# Refresh packaged arlog v1.1.2 + global skills bundle after updating tools
 bash scripts/package-arlog-bundle.sh --build
 
 # Pull and atomically swap latest verified release on VPS (with rollback backup)
