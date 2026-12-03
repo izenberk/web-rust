@@ -31,6 +31,7 @@ import {
   type StoreEvent,
   type TraceFilterLevel,
 } from "../state/store";
+import { isCompactViewport } from "./responsive";
 
 export interface ViewActions {
   readonly dispatch: (event: StoreEvent) => void;
@@ -85,6 +86,12 @@ export class MissionControlView {
   private readonly btnReconnect = requireEl<HTMLButtonElement>("btn-reconnect");
 
   // Navigation & panels
+  private readonly btnNavToggle = requireEl<HTMLButtonElement>("btn-nav-toggle");
+  private readonly btnNavClose = requireEl<HTMLButtonElement>("btn-nav-close");
+  private readonly navBackdrop = requireEl<HTMLElement>("nav-backdrop");
+  private readonly navRail = requireEl<HTMLElement>("nav-rail");
+  private readonly mobileTabBar = requireEl<HTMLElement>("mobile-tab-bar");
+  private readonly stageMain = requireEl<HTMLElement>("stage-main");
   private readonly navOverview = requireEl<HTMLButtonElement>("nav-overview");
   private readonly navLoadArena = requireEl<HTMLButtonElement>("nav-load-arena");
   private readonly navArlog = requireEl<HTMLButtonElement>("nav-arlog");
@@ -145,10 +152,17 @@ export class MissionControlView {
 
   private lastRenderedRunHistoryKey = "";
   private lastRenderedTraceKey = "";
+  private lastNavDrawerOpen = false;
+  private resizeObserver: ResizeObserver | null = null;
 
   constructor(actions: ViewActions) {
     this.actions = actions;
     this.bindEvents();
+  }
+
+  dispose(): void {
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = null;
   }
 
   scheduleRender(state: MissionControlState): void {
@@ -176,6 +190,39 @@ export class MissionControlView {
     this.navDocs.addEventListener("click", () => selectTab("docs"));
     this.btnLaunchArena.addEventListener("click", () => selectTab("load_arena"));
     this.btnReconnect.addEventListener("click", () => this.actions.reconnect());
+
+    this.btnNavToggle.addEventListener("click", () => {
+      this.actions.dispatch({ type: "toggle_nav_drawer" });
+    });
+
+    const closeNavDrawer = (restoreFocus: boolean): void => {
+      if (this.latestState?.navDrawerOpen) {
+        this.actions.dispatch({ type: "set_nav_drawer", open: false });
+        if (restoreFocus) {
+          this.btnNavToggle.focus();
+        }
+      }
+    };
+
+    this.btnNavClose.addEventListener("click", () => closeNavDrawer(true));
+    this.navBackdrop.addEventListener("click", () => closeNavDrawer(true));
+
+    document.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape" && this.latestState?.navDrawerOpen) {
+        ev.preventDefault();
+        closeNavDrawer(true);
+      }
+    });
+
+    const mobileTabButtons = this.mobileTabBar.querySelectorAll<HTMLButtonElement>("[data-mobile-tab]");
+    for (const btn of mobileTabButtons) {
+      btn.addEventListener("click", () => {
+        const tab = btn.dataset.mobileTab as ActiveTab | undefined;
+        if (tab === "overview" || tab === "load_arena" || tab === "arlog" || tab === "docs") {
+          selectTab(tab);
+        }
+      });
+    }
 
     this.btnCancelJob.addEventListener("click", () => {
       const q = this.latestState?.queueStatus;
@@ -256,11 +303,27 @@ export class MissionControlView {
       });
     }
 
-    window.addEventListener("resize", () => {
+    const handleViewportResize = (): void => {
+      if (this.latestState?.navDrawerOpen && !isCompactViewport(window.innerWidth)) {
+        this.actions.dispatch({ type: "set_nav_drawer", open: false });
+        return;
+      }
       if (this.latestState) {
         this.scheduleRender(this.latestState);
       }
-    });
+    };
+
+    window.addEventListener("resize", handleViewportResize);
+    window.addEventListener("orientationchange", handleViewportResize);
+
+    if (typeof ResizeObserver !== "undefined") {
+      this.resizeObserver = new ResizeObserver(() => {
+        if (this.latestState) {
+          this.scheduleRender(this.latestState);
+        }
+      });
+      this.resizeObserver.observe(this.stageMain);
+    }
   }
 
   private renderNow(state: MissionControlState): void {
@@ -336,11 +399,41 @@ export class MissionControlView {
     this.navArlog.classList.toggle("nav-item-active", isArlog);
     this.navDocs.classList.toggle("nav-item-active", isDocs);
 
+    this.setCurrentAttr(this.navOverview, isOverview);
+    this.setCurrentAttr(this.navLoadArena, isLoadArena);
+    this.setCurrentAttr(this.navArlog, isArlog);
+    this.setCurrentAttr(this.navDocs, isDocs);
+
+    const mobileTabButtons = this.mobileTabBar.querySelectorAll<HTMLButtonElement>("[data-mobile-tab]");
+    for (const btn of mobileTabButtons) {
+      const active = btn.dataset.mobileTab === state.activeTab;
+      btn.classList.toggle("mobile-tab-active", active);
+      this.setCurrentAttr(btn, active);
+    }
+
+    const drawerOpen = state.navDrawerOpen;
+    this.navRail.classList.toggle("nav-rail-open", drawerOpen);
+    this.navBackdrop.hidden = !drawerOpen;
+    this.btnNavToggle.setAttribute("aria-expanded", String(drawerOpen));
+    document.body.classList.toggle("nav-drawer-open", drawerOpen);
+    if (drawerOpen && !this.lastNavDrawerOpen) {
+      this.btnNavClose.focus();
+    }
+    this.lastNavDrawerOpen = drawerOpen;
+
     if (isArlog) {
       this.actions.onArlogVisible?.();
     }
     if (isDocs) {
       this.actions.onDocsSectionRender?.(state.docsSection);
+    }
+  }
+
+  private setCurrentAttr(el: HTMLElement, isCurrent: boolean): void {
+    if (isCurrent) {
+      el.setAttribute("aria-current", "page");
+    } else {
+      el.removeAttribute("aria-current");
     }
   }
 

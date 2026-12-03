@@ -67,27 +67,27 @@ const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
  */
 export const DEFAULT_BUNDLE_MANIFEST: BundleManifest = {
   schema_version: 1,
-  bundle_version: "1.0.0",
-  arlog_version: "1.0.0",
-  generated_utc: "2026-12-03T02:39:15Z",
+  bundle_version: "1.1.1",
+  arlog_version: "1.1.1",
+  generated_utc: "2026-12-03T05:38:57Z",
   artifacts: [
     {
       id: "arlog-bundle-linux-x86_64",
-      filename: "arlog-v1.0.0-linux-x86_64-bundle.tar.gz",
-      url: "/downloads/arlog-v1.0.0-linux-x86_64-bundle.tar.gz",
+      filename: "arlog-v1.1.1-linux-x86_64-bundle.tar.gz",
+      url: "/downloads/arlog-v1.1.1-linux-x86_64-bundle.tar.gz",
       platform: "linux-x86_64 (static-pie)",
       kind: "full_bundle",
-      size_bytes: 1_621_903,
-      sha256: "34da70581a38a249ca352bb3e6b8217de81d2ad7be4789799d6df9776e3d1113",
+      size_bytes: 1_648_976,
+      sha256: "36f0a03ee43f6564623743cabb444df3915be92ef8555f3e5669029eb34f40b1",
     },
     {
       id: "agent-skills-portable",
-      filename: "agent-skills-v1.0.0.tar.gz",
-      url: "/downloads/agent-skills-v1.0.0.tar.gz",
+      filename: "agent-skills-v1.1.1.tar.gz",
+      url: "/downloads/agent-skills-v1.1.1.tar.gz",
       platform: "any OS (Linux / macOS / WSL)",
       kind: "skills_only",
-      size_bytes: 14_868,
-      sha256: "c5beb469c55bf7692427f1d7791640fd388950428cb2a92370bd86372edfc6b3",
+      size_bytes: 14_983,
+      sha256: "fd56cdc17728b3ecf451b3ee94bfc3fb7ea07746066c8248ce6301ac527be3e8",
     },
     {
       id: "arlog-installer-sh",
@@ -96,7 +96,7 @@ export const DEFAULT_BUNDLE_MANIFEST: BundleManifest = {
       platform: "POSIX bash + curl + sha256sum",
       kind: "installer",
       size_bytes: 3_802,
-      sha256: "88ca97d8d4f1a0a205d4e8b20c4878baa983ce1ea0879fa2d85393d8f50478e3",
+      sha256: "bee779dac350c8f36e106a8d77829ea258865587f6d67eb570b53b07e2d7fc63",
     },
   ],
   skills: [
@@ -125,9 +125,9 @@ export const ARLOG_TRUST_TIERS: readonly TrustTierCard[] = [
   {
     tier: "TIER 2 · HUMAN_CLI",
     authority: "Human Engineer (Local Terminal)",
-    transport: "arlog goal / decide / approve / revoke / fork / unhalt",
+    transport: "arlog goal / decide / approve / revoke / fork / unhalt / update",
     summary:
-      "Humans own top-level goals, blocking gate approvals, decision revocations, copy-on-write branch forks, and halted-ledger recovery.",
+      "Humans own top-level goals, blocking gate approvals, decision revocations, copy-on-write branch forks, halted-ledger recovery, and checksum-verified CLI self-updates.",
     guarantees: [
       "Explicit CLI boundary separates human authority from autonomous agent execution",
       "Cryptographic BLAKE3 hash chain links every event from GENESIS to branch tip",
@@ -152,7 +152,7 @@ export const ARLOG_SKILL_DETAILS: readonly SkillDetailCard[] = [
   {
     name: "arlog-ops",
     stage: "CROSS-CUTTING · LEDGER ADAPTER",
-    role: "Single source of truth for interacting with an active arlog v1.0 execution ledger via MCP-first or CLI fallback.",
+    role: "Single source of truth for interacting with an active arlog v1.1 execution ledger via MCP-first or CLI fallback.",
     triggers: "Session start handoff, frozen briefs, locked specs, OS proof gates, blocking human escalations, session end.",
     invariants: [
       "Silent pre-flight no-op when no .arlog/ ledger or MCP tool is active",
@@ -232,9 +232,9 @@ export const ARLOG_QUICKSTART_STEPS: readonly QuickStartCommand[] = [
   },
   {
     step: "03",
-    title: "Verify chain integrity & inspect compact handoff",
-    command: "arlog verify && arlog status --handoff",
-    note: "Replays BLAKE3 chain from GENESIS and emits <= 16 KiB YAML context for any AI coding agent.",
+    title: "Verify chain integrity, inspect handoff & export report",
+    command: "arlog verify && arlog status --handoff && arlog report --write",
+    note: "Replays BLAKE3 chain from GENESIS, emits <= 16 KiB YAML handoff, and writes full Markdown session.md.",
   },
   {
     step: "04",

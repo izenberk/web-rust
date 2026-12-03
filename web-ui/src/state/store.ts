@@ -50,6 +50,7 @@ export interface LoadRunEntry {
 export interface MissionControlState {
   readonly activeTab: ActiveTab;
   readonly docsSection: DocsSection;
+  readonly navDrawerOpen: boolean;
   readonly connection: ConnectionState;
   readonly lastSeq: number | null;
   readonly seqGapCount: number;
@@ -90,6 +91,8 @@ export type StoreEvent =
   | { readonly type: "select_tab"; readonly tab: ActiveTab }
   | { readonly type: "select_docs_section"; readonly section: DocsSection }
   | { readonly type: "sync_route"; readonly tab: ActiveTab; readonly docsSection: DocsSection }
+  | { readonly type: "toggle_nav_drawer" }
+  | { readonly type: "set_nav_drawer"; readonly open: boolean }
   | { readonly type: "pin_ab_slot"; readonly slot: "A" | "B"; readonly runKey: number }
   | { readonly type: "clear_ab_slot"; readonly slot: "A" | "B" }
   | { readonly type: "set_trace_filter"; readonly level: TraceFilterLevel }
@@ -128,10 +131,12 @@ export function computeReconnectDelayMs(attempt: number, randomUnit = 0): number
 export function createInitialState(initialRoute?: {
   readonly tab: ActiveTab;
   readonly docsSection: DocsSection;
+  readonly traceDrawerOpen?: boolean;
 }): MissionControlState {
   return {
     activeTab: initialRoute?.tab ?? "overview",
     docsSection: initialRoute?.docsSection ?? "arlog",
+    navDrawerOpen: false,
     connection: { status: "connecting", attempt: 0 },
     lastSeq: null,
     seqGapCount: 0,
@@ -152,7 +157,7 @@ export function createInitialState(initialRoute?: {
     traces: new RingBuffer<TraceLogEvent>(TRACE_BUFFER_CAP),
     traceFilter: "all",
     tracePaused: false,
-    traceDrawerOpen: true,
+    traceDrawerOpen: initialRoute?.traceDrawerOpen ?? true,
     droppedTracesWhilePaused: 0,
     notice: null,
   };
@@ -323,13 +328,26 @@ export function reduceState(state: MissionControlState, event: StoreEvent): Miss
       };
 
     case "select_tab":
-      return { ...state, activeTab: event.tab };
+      return { ...state, activeTab: event.tab, navDrawerOpen: false };
 
     case "select_docs_section":
-      return { ...state, activeTab: "docs", docsSection: event.section };
+      return { ...state, activeTab: "docs", docsSection: event.section, navDrawerOpen: false };
 
     case "sync_route":
-      return { ...state, activeTab: event.tab, docsSection: event.docsSection };
+      return {
+        ...state,
+        activeTab: event.tab,
+        docsSection: event.docsSection,
+        navDrawerOpen: false,
+      };
+
+    case "toggle_nav_drawer":
+      return { ...state, navDrawerOpen: !state.navDrawerOpen };
+
+    case "set_nav_drawer":
+      return state.navDrawerOpen === event.open
+        ? state
+        : { ...state, navDrawerOpen: event.open };
 
     case "pin_ab_slot": {
       const entry = findRunByKey(state.runHistory, event.runKey);

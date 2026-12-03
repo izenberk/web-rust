@@ -36,8 +36,8 @@ export const DOCS_SECTIONS: readonly DocsSectionMeta[] = [
     id: "arlog",
     path: "/docs/arlog",
     code: "DOC_01",
-    label: "arlog v1.0 CLI & MCP",
-    description: "CLI reference, 8 stdio JSON-RPC 2.0 MCP tools, exit codes, allowlist rules, and BLAKE3 integrity.",
+    label: "arlog v1.1 CLI & MCP",
+    description: "CLI reference (including report/md & update), 8 stdio JSON-RPC 2.0 MCP tools, exit codes, allowlist rules, and BLAKE3 integrity.",
   },
   {
     id: "skills",
@@ -56,22 +56,27 @@ export const DOCS_SECTIONS: readonly DocsSectionMeta[] = [
 ];
 
 export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
-  // ===================== SECTION 1: ARLOG v1.0 CLI & MCP =====================
+  // ===================== SECTION 1: ARLOG v1.1 CLI & MCP =====================
   {
     id: "arlog-cli-read-proof",
     section: "arlog",
     code: "ARLOG_01",
-    title: "CLI Reference — Read, Replay & OS-Verified Proofs",
+    title: "CLI Reference — Read, Report, Replay & OS-Verified Proofs",
     badge: "SAFE FOR AGENTS & HUMANS",
     summary:
-      "Read-only projections, BLAKE3 chain verification, deterministic replay, and deny-by-default OS proof execution. All subcommands accept --workspace <PATH> and --branch <NAME> (except init).",
-    tags: ["CLI", "status", "verify", "prove", "replay", "tail"],
+      "Read-only projections, Markdown reports, BLAKE3 chain verification, deterministic replay, and deny-by-default OS proof execution. All subcommands accept --workspace <PATH> and --branch <NAME> (except init and update).",
+    tags: ["CLI", "status", "report", "md", "verify", "prove", "replay", "tail"],
     tableHeaders: ["Command", "Purpose", "Key Flags / Behavior"],
     tableRows: [
       {
         col1: "arlog status --handoff",
-        col2: "Emit <= 16 KiB YAML A2A handoff projection",
-        col3: "[--tail 0..=100] | [--markdown] | [--write-session-md] | [--json]",
+        col2: "Emit <= 16 KiB YAML A2A handoff projection or JSON state",
+        col3: "[--tail 0..=100] | [--json] (legacy hidden --markdown / --write-session-md accepted)",
+      },
+      {
+        col1: "arlog report (alias: arlog md)",
+        col2: "Render full-fidelity Markdown report or atomically write branch session.md",
+        col3: "[-w|--write] [--stdout] (streams stdout by default; combines with --write)",
       },
       {
         col1: "arlog verify",
@@ -103,7 +108,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     badge: "HUMAN-INITIATED ONLY",
     summary:
       "Mutating governance commands reserved strictly for human operators in the local terminal. AI agents must request authorization via arlog_request_human rather than invoking these unilaterally.",
-    tags: ["Tier-2", "HumanCli", "goal", "approve", "decide", "revoke", "fork", "unhalt"],
+    tags: ["Tier-2", "HumanCli", "goal", "approve", "decide", "revoke", "fork", "unhalt", "update"],
     tableHeaders: ["Command", "Governance Action", "Authority Boundary"],
     tableRows: [
       {
@@ -141,13 +146,18 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
         col2: "Verify integrity and clear a halted branch after remediation",
         col3: "Mandatory recovery step when halted: true",
       },
+      {
+        col1: "arlog update [--check]",
+        col2: "Check for or install a checksum-verified release of arlog",
+        col3: "[--version TAG] [--force] [--install-dir DIR]; rejects --workspace/--branch",
+      },
     ],
   },
   {
     id: "arlog-mcp-tools",
     section: "arlog",
     code: "ARLOG_03",
-    title: "MCP v1.0 Server — 8 Daemonless stdio JSON-RPC Tools",
+    title: "MCP v1.0 Server (arlog v1.1.1) — 8 Daemonless stdio JSON-RPC Tools",
     badge: "TIER-1 AGENT_RECORDED",
     summary:
       "Run via `arlog mcp` (configured in .mcp.json). Enforces additionalProperties: false, <= 128 B identifiers, <= 65,536 B max event size, <= 16,384 B proof output snippet, and hot-reloads .arlog/config.json on every call.",
@@ -299,7 +309,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     tags: ["install", "skills", "global", "antigravity", "codex", "claude"],
     bullets: [
       "Default install target: ~/.gemini/config/skills/<skill-name>/SKILL.md (override with --skills-dir).",
-      "Works identically on Linux, macOS, and WSL via agent-skills-v1.0.0.tar.gz.",
+      "Works identically on Linux, macOS, and WSL via agent-skills-v1.1.1.tar.gz.",
       "Remove shadowed repo-local .agents/skills/ copies once global skills are installed so updates propagate everywhere.",
     ],
     snippetTitle: "Install Global Skills to Custom Directory",
@@ -378,7 +388,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     snippet: `# Run full repository quality gates (bundle verify + TS + Rust + deploy tests)
 ./scripts/quality-gates.sh
 
-# Refresh packaged arlog v1.0 + global skills bundle after updating tools
+# Refresh packaged arlog v1.1.1 + global skills bundle after updating tools
 bash scripts/package-arlog-bundle.sh --build
 
 # Pull and atomically swap latest verified release on VPS (with rollback backup)

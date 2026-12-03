@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deterministic packager and verifier for the Mission Control `/arlog` AI Tooling bundle
-# (arlog v1.0.0 static Linux x86_64 binary + 6-skill global agent skill suite).
+# (arlog v1.1.1 static Linux x86_64 binary + 6-skill global agent skill suite).
 #
 # Usage:
 #   bash scripts/package-arlog-bundle.sh --build [--arlog-bin PATH] [--skills-dir PATH]
@@ -11,8 +11,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${REPO_ROOT}/web-ui/public/downloads"
 
-BUNDLE_VERSION="1.0.0"
-ARLOG_VERSION="1.0.0"
+BUNDLE_VERSION="1.1.1"
+ARLOG_VERSION="1.1.1"
 FULL_ARCHIVE="arlog-v${ARLOG_VERSION}-linux-x86_64-bundle.tar.gz"
 SKILLS_ARCHIVE="agent-skills-v${BUNDLE_VERSION}.tar.gz"
 INSTALLER_NAME="install.sh"

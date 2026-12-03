@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ -f "scripts/package-arlog-bundle.sh" ]]; then
-  echo "==> Tooling Bundle: verify arlog v1.0 + global skills bundle integrity"
+  echo "==> Tooling Bundle: verify arlog v1.1.1 + global skills bundle integrity"
   bash scripts/package-arlog-bundle.sh --verify
 fi
 

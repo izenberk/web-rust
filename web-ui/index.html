@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Rust Systems Mission Control — Live Telemetry &amp; Tail-Latency Lab</title>
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
@@ -10,9 +10,21 @@
     <div id="app" class="mc-shell">
       <!-- ZONE 1: TOP — ALWAYS-ON RUNTIME HUD -->
       <header class="hud-bar" aria-label="Always-On Runtime Telemetry HUD">
-        <div class="hud-brand">
-          <span class="hud-title">MISSION CONTROL</span>
-          <span class="hud-subtitle">rust-2rt • phase-1</span>
+        <div class="hud-brand-group">
+          <button
+            id="btn-nav-toggle"
+            type="button"
+            class="btn btn-xs nav-toggle-btn"
+            aria-label="Toggle navigation menu"
+            aria-controls="nav-rail"
+            aria-expanded="false"
+          >
+            &#9776;
+          </button>
+          <div class="hud-brand">
+            <span class="hud-title">MISSION CONTROL</span>
+            <span class="hud-subtitle">rust-2rt • phase-1</span>
+          </div>
         </div>
 
         <div class="hud-metrics">
@@ -64,10 +76,37 @@
         </div>
       </header>
 
+      <!-- COMPACT VIEWPORT QUICK TAB BAR (<= 980px) -->
+      <nav id="mobile-tab-bar" class="mobile-tab-bar" aria-label="Primary Sections">
+        <button type="button" class="mobile-tab-btn mobile-tab-active" data-mobile-tab="overview" aria-current="page">
+          <span class="mobile-tab-code mono">00</span>
+          <span class="mobile-tab-label">Overview</span>
+        </button>
+        <button type="button" class="mobile-tab-btn" data-mobile-tab="load_arena">
+          <span class="mobile-tab-code mono">01</span>
+          <span class="mobile-tab-label">Load Arena</span>
+        </button>
+        <button type="button" class="mobile-tab-btn" data-mobile-tab="arlog">
+          <span class="mobile-tab-code mono">TL</span>
+          <span class="mobile-tab-label">/arlog</span>
+        </button>
+        <button type="button" class="mobile-tab-btn" data-mobile-tab="docs">
+          <span class="mobile-tab-code mono">DC</span>
+          <span class="mobile-tab-label">/docs</span>
+        </button>
+      </nav>
+
       <!-- MIDDLE: LEFT SYSTEM TREE + CENTER INTERACTIVE LAB STAGE -->
       <div class="mc-workspace">
+        <div id="nav-backdrop" class="nav-backdrop" hidden aria-hidden="true"></div>
         <!-- ZONE 2: LEFT — SYSTEM TREE & RECRUITER FAST-TRACK -->
-        <aside class="nav-rail" aria-label="System Modules">
+        <aside id="nav-rail" class="nav-rail" aria-label="System Modules">
+          <div class="nav-drawer-head">
+            <span class="nav-drawer-title mono">SYSTEM NAVIGATION</span>
+            <button id="btn-nav-close" type="button" class="btn btn-xs nav-close-btn" aria-label="Close navigation menu">
+              &#10005;
+            </button>
+          </div>
           <div class="nav-section-title">SYSTEM TREE</div>
           <nav class="nav-list">
             <button id="nav-overview" type="button" class="nav-item nav-item-active" data-tab="overview">
@@ -93,7 +132,7 @@
               <span class="nav-code">TL</span>
               <span class="nav-text">
                 <span class="nav-name">/arlog</span>
-                <span class="nav-desc">arlog v1.0 &amp; Skills Bundle</span>
+                <span class="nav-desc">arlog v1.1 &amp; Skills Bundle</span>
               </span>
             </button>
 
@@ -141,7 +180,7 @@
         </aside>
 
         <!-- ZONE 3: CENTER — INTERACTIVE LAB STAGE -->
-        <main class="stage-main">
+        <main id="stage-main" class="stage-main">
           <div id="global-notice" class="notice-bar" hidden role="status" aria-live="polite"></div>
 
           <!-- TAB 00: MISSION CONTROL DEMO PROJECT OVERVIEW -->
@@ -451,10 +490,10 @@
                   <span class="pulse-dot" aria-hidden="true"></span>
                   <span>AI TOOLING &amp; VERIFIED BUNDLE • /arlog</span>
                 </span>
-                <span id="arlog-manifest-meta" class="hero-meta mono">arlog v1.0.0 • 6 global skills • SHA-256 verified</span>
+                <span id="arlog-manifest-meta" class="hero-meta mono">arlog v1.1.1 • 6 global skills • SHA-256 verified</span>
               </div>
 
-              <h1 class="hero-name">arlog v1.0 + Global Agent Skill Set</h1>
+              <h1 class="hero-name">arlog v1.1 + Global Agent Skill Set</h1>
               <p class="hero-tagline">
                 Local-first BLAKE3 hash-chained execution ledger, deny-by-default OS proof verifier, and 6-skill spec-driven engineering workflow.
               </p>
@@ -532,7 +571,7 @@
 
               <h1 class="hero-name">Tooling &amp; Architecture Documentation</h1>
               <p class="hero-tagline">
-                Complete operator reference for arlog v1.0 (CLI + 8 MCP tools), the 6-skill global agent workflow, and Rust Systems Mission Control operations.
+                Complete operator reference for arlog v1.1 (CLI + 8 MCP tools), the 6-skill global agent workflow, and Rust Systems Mission Control operations.
               </p>
 
               <div class="docs-toolbar">

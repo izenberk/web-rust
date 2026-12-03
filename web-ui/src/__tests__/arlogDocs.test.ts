@@ -121,6 +121,12 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
     const blakeMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "BLAKE3");
     expect(blakeMatches.length).toBeGreaterThan(0);
 
+    const reportMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "arlog report");
+    expect(reportMatches.length).toBeGreaterThan(0);
+
+    const updateMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "arlog update");
+    expect(updateMatches.length).toBeGreaterThan(0);
+
     const xssMatches = filterDocEntries(
       TOOL_DOC_ENTRIES,
       "arlog",

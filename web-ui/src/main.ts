@@ -12,15 +12,16 @@ import { ArlogToolkitView } from "./ui/arlogView";
 import { ToolsDocsView } from "./ui/docsView";
 import { MissionControlView } from "./ui/missionControlView";
 import { renderProjectOverview } from "./ui/overviewRenderer";
+import { initialTraceDrawerOpenForViewport } from "./ui/responsive";
 
 function titleForRoute(tab: ActiveTab, docsSection: DocsSection): string {
   switch (tab) {
     case "arlog":
-      return "arlog v1.0 & Global Agent Skills — Rust Systems Mission Control";
+      return "arlog v1.1 & Global Agent Skills — Rust Systems Mission Control";
     case "docs":
       switch (docsSection) {
         case "arlog":
-          return "arlog v1.0 CLI & MCP Docs — Rust Systems Mission Control";
+          return "arlog v1.1 CLI & MCP Docs — Rust Systems Mission Control";
         case "skills":
           return "Global Agent Skills Docs — Rust Systems Mission Control";
         case "mission_control":
@@ -35,7 +36,10 @@ function titleForRoute(tab: ActiveTab, docsSection: DocsSection): string {
 
 function bootstrap(): void {
   const initialRoute = resolveRoute(window.location.pathname);
-  let state: MissionControlState = createInitialState(initialRoute);
+  let state: MissionControlState = createInitialState({
+    ...initialRoute,
+    traceDrawerOpen: initialTraceDrawerOpenForViewport(window.innerWidth),
+  });
 
   const syncBrowserUrl = (prev: MissionControlState, next: MissionControlState, pushHistory: boolean): void => {
     const routeChanged =

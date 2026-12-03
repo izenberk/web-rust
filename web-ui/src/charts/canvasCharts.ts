@@ -1,6 +1,40 @@
 import type { LoadProgressTick } from "../generated/protocol/LoadProgressTick";
 import type { LoadRunSummary } from "../generated/protocol/LoadRunSummary";
+import { computeChartMetrics, wrapCanvasText } from "../ui/responsive";
 import { computeSeriesRange, formatLatencyUs, formatModeShort } from "./scale";
+
+export const LATENCY_EMPTY_PROMPT =
+  "Submit or spectate a Load Arena run to stream live HDR tail-latency percentiles";
+export const AB_COMPARE_EMPTY_PROMPT =
+  "Run two benchmark modes (or pin A and B from Run History) to compare tail latency side-by-side";
+
+function drawCenteredEmptyPrompt(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  prompt: string,
+  maxPromptChars: number,
+  fontSizePx: number,
+): void {
+  const lines = wrapCanvasText(prompt, maxPromptChars);
+  if (lines.length === 0) {
+    return;
+  }
+  const lineHeight = fontSizePx + 6;
+  const totalHeight = lines.length * lineHeight;
+  const startY = (height - totalHeight) / 2 + lineHeight / 2;
+
+  ctx.fillStyle = "#64748b";
+  ctx.font = `${fontSizePx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i];
+    if (line !== undefined) {
+      ctx.fillText(line, width / 2, startY + i * lineHeight);
+    }
+  }
+}
 
 interface CanvasSurface {
   readonly ctx: CanvasRenderingContext2D;
@@ -122,8 +156,9 @@ export function drawLatencyTrend(
     return;
   }
   const { ctx, width, height } = surface;
-  const padL = 64;
-  const padR = 16;
+  const metrics = computeChartMetrics(width);
+  const padL = metrics.padL;
+  const padR = metrics.padR;
   const padT = 16;
   const padB = 26;
   const plotW = Math.max(10, width - padL - padR);
@@ -134,10 +169,14 @@ export function drawLatencyTrend(
   ctx.fillRect(0, 0, width, height);
 
   if (ticks.length === 0) {
-    ctx.fillStyle = "#64748b";
-    ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.textAlign = "center";
-    ctx.fillText("Submit or spectate a Load Arena run to stream live HDR tail-latency percentiles", width / 2, height / 2);
+    drawCenteredEmptyPrompt(
+      ctx,
+      width,
+      height,
+      LATENCY_EMPTY_PROMPT,
+      metrics.maxPromptChars,
+      metrics.compact ? 11 : 12,
+    );
     return;
   }
 
@@ -149,7 +188,7 @@ export function drawLatencyTrend(
   const maxY = range.max * 1.1;
 
   // Horizontal gridlines + Y-axis labels
-  ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.font = `${metrics.fontSizePx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.textAlign = "right";
   ctx.textBaseline = "middle";
   const gridSteps = 4;
@@ -224,14 +263,19 @@ export function drawAbComparisonChart(
     return;
   }
   const { ctx, width, height } = surface;
+  const metrics = computeChartMetrics(width);
   ctx.fillStyle = "#0b1118";
   ctx.fillRect(0, 0, width, height);
 
   if (!slotA || !slotB) {
-    ctx.fillStyle = "#64748b";
-    ctx.font = "12px ui-monospace, SFMono-Regular, Menlo, monospace";
-    ctx.textAlign = "center";
-    ctx.fillText("Run two benchmark modes (or pin A and B from Run History) to compare tail latency side-by-side", width / 2, height / 2);
+    drawCenteredEmptyPrompt(
+      ctx,
+      width,
+      height,
+      AB_COMPARE_EMPTY_PROMPT,
+      metrics.maxPromptChars,
+      metrics.compact ? 11 : 12,
+    );
     return;
   }
 
@@ -249,16 +293,16 @@ export function drawAbComparisonChart(
   }
   const maxVal = computeSeriesRange(vals, true).max * 1.15;
 
-  const stackedLegend = width < 420;
-  const padL = 64;
-  const padR = 16;
+  const stackedLegend = metrics.stackedLegend;
+  const padL = metrics.padL;
+  const padR = metrics.padR;
   const padT = stackedLegend ? 40 : 26;
   const padB = 28;
   const plotW = Math.max(10, width - padL - padR);
   const plotH = Math.max(10, height - padT - padB);
 
   // Legend (stacks cleanly on narrow mobile canvases)
-  ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+  ctx.font = `${metrics.fontSizePx}px ui-monospace, SFMono-Regular, Menlo, monospace`;
   ctx.textBaseline = "middle";
   ctx.textAlign = "left";
   ctx.fillStyle = "#38bdf8";
@@ -288,7 +332,7 @@ export function drawAbComparisonChart(
   }
 
   const groupW = plotW / buckets.length;
-  const barW = Math.max(8, Math.min(28, groupW * 0.28));
+  const barW = Math.max(6, Math.min(28, groupW * 0.28));
 
   for (let i = 0; i < buckets.length; i += 1) {
     const bucket = buckets[i];
