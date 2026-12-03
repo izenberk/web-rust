@@ -1,0 +1,134 @@
+import { describe, expect, it } from "vitest";
+import committedManifest from "../../public/downloads/manifest.json";
+import {
+  DEFAULT_BUNDLE_MANIFEST,
+  MAX_SINGLE_ARCHIVE_BYTES,
+  buildInstallCommand,
+  parseBundleManifest,
+} from "../content/arlogToolkit";
+import {
+  DOCS_SECTIONS,
+  MAX_DOC_SEARCH_CHARS,
+  TOOL_DOC_ENTRIES,
+  filterDocEntries,
+} from "../content/toolsDocs";
+import { resolveRoute, routeToPathname } from "../router";
+import { createInitialState, reduceState } from "../state/store";
+
+describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () => {
+  it("resolves explicit /arlog and /docs paths deterministically", () => {
+    expect(resolveRoute("/")).toEqual({ tab: "overview", docsSection: "arlog" });
+    expect(resolveRoute("/arlog")).toEqual({ tab: "arlog", docsSection: "arlog" });
+    expect(resolveRoute("/arlog/")).toEqual({ tab: "arlog", docsSection: "arlog" });
+    expect(resolveRoute("/docs")).toEqual({ tab: "docs", docsSection: "arlog" });
+    expect(resolveRoute("/docs/")).toEqual({ tab: "docs", docsSection: "arlog" });
+    expect(resolveRoute("/docs/arlog")).toEqual({ tab: "docs", docsSection: "arlog" });
+    expect(resolveRoute("/docs/skills")).toEqual({ tab: "docs", docsSection: "skills" });
+    expect(resolveRoute("/docs/mission-control")).toEqual({
+      tab: "docs",
+      docsSection: "mission_control",
+    });
+    expect(resolveRoute("/unknown")).toEqual({ tab: "overview", docsSection: "arlog" });
+  });
+
+  it("maps active tabs and docs sections back to canonical pathnames", () => {
+    expect(routeToPathname("overview", "arlog")).toBe("/");
+    expect(routeToPathname("load_arena", "arlog")).toBe("/");
+    expect(routeToPathname("arlog", "arlog")).toBe("/arlog");
+    expect(routeToPathname("docs", "arlog")).toBe("/docs/arlog");
+    expect(routeToPathname("docs", "skills")).toBe("/docs/skills");
+    expect(routeToPathname("docs", "mission_control")).toBe("/docs/mission-control");
+  });
+
+  it("updates store state cleanly on select_docs_section and sync_route", () => {
+    let state = createInitialState(resolveRoute("/arlog"));
+    expect(state.activeTab).toBe("arlog");
+
+    state = reduceState(state, { type: "select_docs_section", section: "skills" });
+    expect(state.activeTab).toBe("docs");
+    expect(state.docsSection).toBe("skills");
+
+    state = reduceState(state, {
+      type: "sync_route",
+      tab: "docs",
+      docsSection: "mission_control",
+    });
+    expect(state.activeTab).toBe("docs");
+    expect(state.docsSection).toBe("mission_control");
+  });
+
+  it("keeps DEFAULT_BUNDLE_MANIFEST in exact SHA-256 & byte-size parity with public/downloads/manifest.json", () => {
+    const parsed = parseBundleManifest(committedManifest as unknown);
+    expect(parsed).not.toBeNull();
+    expect(parsed?.arlog_version).toBe(DEFAULT_BUNDLE_MANIFEST.arlog_version);
+    expect(parsed?.artifacts).toEqual(DEFAULT_BUNDLE_MANIFEST.artifacts);
+    expect(parsed?.skills).toEqual(DEFAULT_BUNDLE_MANIFEST.skills);
+  });
+
+  it("fails closed on malformed, traversal, bad-hash, or oversized manifest payloads", () => {
+    expect(parseBundleManifest(null)).toBeNull();
+    expect(parseBundleManifest({ ...DEFAULT_BUNDLE_MANIFEST, schema_version: 2 })).toBeNull();
+    expect(parseBundleManifest({ ...DEFAULT_BUNDLE_MANIFEST, artifacts: [] })).toBeNull();
+
+    const first = DEFAULT_BUNDLE_MANIFEST.artifacts[0]!;
+    expect(
+      parseBundleManifest({
+        ...DEFAULT_BUNDLE_MANIFEST,
+        artifacts: [{ ...first, sha256: "not-hex" }],
+      }),
+    ).toBeNull();
+
+    expect(
+      parseBundleManifest({
+        ...DEFAULT_BUNDLE_MANIFEST,
+        artifacts: [{ ...first, url: "https://evil.example/x.tar.gz" }],
+      }),
+    ).toBeNull();
+
+    expect(
+      parseBundleManifest({
+        ...DEFAULT_BUNDLE_MANIFEST,
+        artifacts: [{ ...first, url: "/downloads/../Cargo.toml" }],
+      }),
+    ).toBeNull();
+
+    expect(
+      parseBundleManifest({
+        ...DEFAULT_BUNDLE_MANIFEST,
+        artifacts: [{ ...first, size_bytes: MAX_SINGLE_ARCHIVE_BYTES + 1 }],
+      }),
+    ).toBeNull();
+  });
+
+  it("formats safe install commands and rejects unsafe origins", () => {
+    expect(buildInstallCommand("https://mc.izenberk.dev")).toBe(
+      "curl -fsSL https://mc.izenberk.dev/downloads/install.sh | bash -s -- --base-url https://mc.izenberk.dev",
+    );
+    expect(buildInstallCommand("http://127.0.0.1:8080", "skills-only")).toContain(
+      "--mode skills-only",
+    );
+    expect(buildInstallCommand("https://evil.com;rm -rf /")).toContain(
+      "https://mission-control.example",
+    );
+  });
+
+  it("filters docs entries cleanly across all sections and respects 128-char query cap", () => {
+    expect(DOCS_SECTIONS.length).toBe(3);
+    expect(filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "").length).toBeGreaterThanOrEqual(4);
+    expect(filterDocEntries(TOOL_DOC_ENTRIES, "skills", "").length).toBeGreaterThanOrEqual(3);
+    expect(filterDocEntries(TOOL_DOC_ENTRIES, "mission_control", "").length).toBeGreaterThanOrEqual(3);
+
+    const blakeMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "BLAKE3");
+    expect(blakeMatches.length).toBeGreaterThan(0);
+
+    const xssMatches = filterDocEntries(
+      TOOL_DOC_ENTRIES,
+      "arlog",
+      '<img src=x onerror="alert(1)">',
+    );
+    expect(xssMatches.length).toBe(0);
+
+    const longQuery = `${"arlog".padEnd(MAX_DOC_SEARCH_CHARS, " ")}extra-ignored`;
+    expect(filterDocEntries(TOOL_DOC_ENTRIES, "arlog", longQuery).length).toBeGreaterThan(0);
+  });
+});

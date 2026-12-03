@@ -1287,6 +1287,310 @@ code {
   padding: 8px 0;
 }
 
+/* /arlog AI Tooling & /docs Documentation Hub */
+.install-box {
+  margin: 14px 0 16px;
+  padding: 12px 14px;
+  background: var(--bg-0);
+  border: 1px solid var(--border-hi);
+  border-radius: 6px;
+}
+
+.install-box-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.cmd-block {
+  margin: 0;
+  padding: 10px 12px;
+  background: var(--bg-1);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--emerald);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.artifact-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.artifact-filename {
+  font-size: 14px;
+  word-break: break-all;
+}
+
+.artifact-size {
+  font-size: 12px;
+}
+
+.artifact-platform {
+  color: var(--text-1);
+  font-size: 12px;
+}
+
+.sha-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.sha-label {
+  font-size: 10px;
+  color: var(--text-2);
+  letter-spacing: 0.06em;
+}
+
+.sha-val {
+  font-size: 11px;
+  background: transparent;
+  padding: 0;
+  color: var(--cyan);
+  word-break: break-all;
+}
+
+.artifact-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: auto;
+}
+
+.tiers-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.tier-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tier-transport {
+  font-size: 11px;
+  color: var(--cyan);
+}
+
+.skill-trigger {
+  font-size: 12px;
+  color: var(--text-1);
+  margin: 6px 0 8px;
+}
+
+.quickstart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.quickstart-card {
+  background: var(--bg-1);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.quickstart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.quickstart-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quickstart-title {
+  font-weight: 600;
+  font-size: 13px;
+  color: var(--text-0);
+}
+
+.quickstart-note {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 12px;
+}
+
+.docs-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.docs-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.docs-tab {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 12px;
+  background: var(--bg-0);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text-1);
+  cursor: pointer;
+  text-align: left;
+  font-family: var(--font-sans);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.docs-tab:hover {
+  border-color: var(--border-hi);
+  color: var(--text-0);
+}
+
+.docs-tab-active {
+  background: var(--bg-2);
+  border-color: var(--emerald);
+  color: var(--text-0);
+}
+
+.docs-tab-code {
+  font-size: 10px;
+  color: var(--emerald);
+  letter-spacing: 0.06em;
+}
+
+.docs-tab-label {
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.docs-tab-path {
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.docs-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.docs-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 240px;
+}
+
+.docs-search-input {
+  flex: 1;
+}
+
+.docs-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.docs-section-desc {
+  margin: 0;
+  color: var(--text-1);
+}
+
+.docs-entries-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.doc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.doc-card-title {
+  margin: 0;
+  font-size: 16px;
+  color: var(--text-0);
+}
+
+.doc-card-summary {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 13px;
+}
+
+.doc-bullets {
+  margin: 2px 0;
+}
+
+.doc-table-wrap {
+  margin-top: 4px;
+}
+
+.doc-table td {
+  white-space: normal;
+  word-break: break-word;
+  vertical-align: top;
+}
+
+.doc-col-primary {
+  color: var(--cyan);
+  font-weight: 600;
+  min-width: 190px;
+}
+
+.doc-snippet-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.doc-snippet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.doc-pre {
+  margin: 0;
+}
+
+.docs-empty {
+  color: var(--text-2);
+  font-size: 13px;
+}
+
 @media (max-width: 980px) {
   .mc-workspace {
     grid-template-columns: 1fr;
@@ -1315,7 +1619,10 @@ code {
   .arena-top-grid,
   .compare-grid,
   .bento-grid,
-  .portfolio-two-col {
+  .portfolio-two-col,
+  .tiers-grid,
+  .quickstart-grid,
+  .docs-tabs {
     grid-template-columns: 1fr;
   }
 

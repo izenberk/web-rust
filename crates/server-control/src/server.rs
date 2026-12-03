@@ -30,10 +30,17 @@ struct HealthResponse {
     active_job_id: Option<u64>,
 }
 
-/// Builds the Phase 1 Control Plane Axum router (`GET /`, `/health`, `/healthz`, `/ws`, `/{*path}`).
+/// Builds the Control Plane Axum router (explicit SPA routes, `/health`, `/healthz`, `/ws`, and embedded static/download assets).
 pub fn build_router(hub: Arc<ControlHub>) -> Router {
     Router::new()
         .route("/", get(root_handler))
+        .route("/arlog", get(root_handler))
+        .route("/arlog/", get(root_handler))
+        .route("/docs", get(root_handler))
+        .route("/docs/", get(root_handler))
+        .route("/docs/arlog", get(root_handler))
+        .route("/docs/skills", get(root_handler))
+        .route("/docs/mission-control", get(root_handler))
         .route("/health", get(healthz_handler))
         .route("/healthz", get(healthz_handler))
         .route("/ws", get(ws_upgrade_handler))

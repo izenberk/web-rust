@@ -87,6 +87,25 @@
             </button>
           </nav>
 
+          <div class="nav-section-title">AI TOOLING &amp; DOCS</div>
+          <nav class="nav-list" aria-label="AI Tooling and Documentation">
+            <button id="nav-arlog" type="button" class="nav-item" data-tab="arlog">
+              <span class="nav-code">TL</span>
+              <span class="nav-text">
+                <span class="nav-name">/arlog</span>
+                <span class="nav-desc">arlog v1.0 &amp; Skills Bundle</span>
+              </span>
+            </button>
+
+            <button id="nav-docs" type="button" class="nav-item" data-tab="docs">
+              <span class="nav-code">DC</span>
+              <span class="nav-text">
+                <span class="nav-name">/docs</span>
+                <span class="nav-desc">CLI, MCP, Skills &amp; Ops Docs</span>
+              </span>
+            </button>
+          </nav>
+
           <div class="nav-section-title">ROADMAP MODULES</div>
           <div class="nav-list nav-locked-list" aria-label="Planned Phase 2 and Phase 3 Modules">
             <div class="nav-item nav-item-locked" aria-disabled="true">
@@ -422,6 +441,125 @@
                 </table>
               </div>
             </section>
+          </section>
+
+          <!-- TAB /arlog: AI TOOLING & PACKAGED BUNDLE -->
+          <section id="panel-arlog" class="stage-panel" hidden aria-label="arlog AI Tooling and Packaged Bundle">
+            <div class="portfolio-hero arlog-hero">
+              <div class="hero-top-row">
+                <span class="availability-pill mono">
+                  <span class="pulse-dot" aria-hidden="true"></span>
+                  <span>AI TOOLING &amp; VERIFIED BUNDLE • /arlog</span>
+                </span>
+                <span id="arlog-manifest-meta" class="hero-meta mono">arlog v1.0.0 • 6 global skills • SHA-256 verified</span>
+              </div>
+
+              <h1 class="hero-name">arlog v1.0 + Global Agent Skill Set</h1>
+              <p class="hero-tagline">
+                Local-first BLAKE3 hash-chained execution ledger, deny-by-default OS proof verifier, and 6-skill spec-driven engineering workflow.
+              </p>
+              <p class="hero-lead">
+                Download the verified single-binary bundle directly from this Mission Control node—zero external CDN dependencies, strict SHA-256 checksums, and daemonless stdio MCP v1.0 integration.
+              </p>
+
+              <div class="install-box">
+                <div class="install-box-head">
+                  <span class="mono muted">ONE-LINE VERIFIED INSTALL (SHA-256 CHECKED BEFORE UNPACK)</span>
+                  <button id="btn-copy-arlog-install" type="button" class="btn btn-xs">Copy Command</button>
+                </div>
+                <pre id="arlog-install-cmd" class="cmd-block mono">curl -fsSL /downloads/install.sh | bash</pre>
+              </div>
+
+              <div class="hero-actions">
+                <button id="btn-arlog-open-docs" type="button" class="btn btn-primary">
+                  Open /docs/arlog CLI &amp; MCP Docs &rarr;
+                </button>
+                <button id="btn-arlog-open-skills-docs" type="button" class="btn btn-link">
+                  Skill Workflow Playbook &rarr;
+                </button>
+                <a href="/downloads/SHA256SUMS" target="_blank" rel="noopener noreferrer" class="btn btn-link mono">
+                  SHA256SUMS &#8599;
+                </a>
+                <a href="/downloads/manifest.json" target="_blank" rel="noopener noreferrer" class="btn btn-link mono">
+                  manifest.json &#8599;
+                </a>
+              </div>
+            </div>
+
+            <section class="section-block" aria-label="Packaged Downloadable Bundles">
+              <div class="section-heading-row">
+                <h2 class="section-heading">Packaged Bundles &amp; Cryptographic Digests</h2>
+                <span class="mono muted">01_DOWNLOADS</span>
+              </div>
+              <div id="arlog-artifacts-grid" class="bento-grid"></div>
+            </section>
+
+            <section class="section-block" aria-label="arlog Authority Tiers and Proof Sandbox">
+              <div class="section-heading-row">
+                <h2 class="section-heading">Trust Boundaries — Tier-1 Agent vs. Tier-2 Human Authority</h2>
+                <span class="mono muted">02_TRUST_MODEL</span>
+              </div>
+              <div id="arlog-tiers-grid" class="guardrail-grid tiers-grid"></div>
+            </section>
+
+            <section class="section-block" aria-label="Included Global Agent Skill Set">
+              <div class="section-heading-row">
+                <h2 class="section-heading">Included Global Agent Skill Set (6 Skills)</h2>
+                <span class="mono muted">03_GLOBAL_SKILLS</span>
+              </div>
+              <div id="arlog-skills-grid" class="bento-grid"></div>
+            </section>
+
+            <section class="section-block" aria-label="Quick Start Commands">
+              <div class="section-heading-row">
+                <h2 class="section-heading">Workspace Quick-Start Workflow</h2>
+                <span class="mono muted">04_QUICKSTART</span>
+              </div>
+              <div id="arlog-quickstart-list" class="quickstart-grid"></div>
+            </section>
+          </section>
+
+          <!-- TAB /docs: TOOLING & ARCHITECTURE DOCS HUB -->
+          <section id="panel-docs" class="stage-panel" hidden aria-label="Tooling and Mission Control Documentation">
+            <div class="portfolio-hero docs-hero">
+              <div class="hero-top-row">
+                <span class="availability-pill mono">
+                  <span class="pulse-dot" aria-hidden="true"></span>
+                  <span>REFERENCE DOCUMENTATION HUB • /docs</span>
+                </span>
+                <span class="hero-meta mono">ZERO RUNTIME DEPS • STRICT CSP • DEEP-LINKABLE ROUTES</span>
+              </div>
+
+              <h1 class="hero-name">Tooling &amp; Architecture Documentation</h1>
+              <p class="hero-tagline">
+                Complete operator reference for arlog v1.0 (CLI + 8 MCP tools), the 6-skill global agent workflow, and Rust Systems Mission Control operations.
+              </p>
+
+              <div class="docs-toolbar">
+                <div id="docs-section-tabs" class="docs-tabs" role="tablist" aria-label="Documentation Sections"></div>
+                <div class="docs-search-row">
+                  <label class="docs-search-wrap" for="docs-search-input">
+                    <span class="mono muted">FILTER</span>
+                    <input
+                      id="docs-search-input"
+                      type="search"
+                      class="input mono docs-search-input"
+                      maxlength="128"
+                      placeholder="Filter commands, MCP tools, skills, CSP, cgroups..."
+                      autocomplete="off"
+                    />
+                  </label>
+                  <button id="btn-docs-clear-search" type="button" class="btn btn-xs" hidden>Clear</button>
+                  <button id="btn-docs-open-arlog" type="button" class="btn btn-primary btn-xs">Download /arlog Bundle &rarr;</button>
+                </div>
+                <div class="docs-meta-row">
+                  <p id="docs-section-desc" class="docs-section-desc"></p>
+                  <span id="docs-match-meta" class="mono muted"></span>
+                </div>
+              </div>
+            </div>
+
+            <div id="docs-entries-list" class="docs-entries-list"></div>
           </section>
         </main>
       </div>

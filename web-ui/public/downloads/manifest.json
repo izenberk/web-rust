@@ -1,0 +1,67 @@
+{
+  "schema_version": 1,
+  "bundle_version": "1.0.0",
+  "arlog_version": "1.0.0",
+  "generated_utc": "2026-12-03T02:39:15Z",
+  "artifacts": [
+    {
+      "id": "arlog-bundle-linux-x86_64",
+      "filename": "arlog-v1.0.0-linux-x86_64-bundle.tar.gz",
+      "url": "/downloads/arlog-v1.0.0-linux-x86_64-bundle.tar.gz",
+      "platform": "linux-x86_64 (static-pie)",
+      "kind": "full_bundle",
+      "size_bytes": 1621903,
+      "sha256": "34da70581a38a249ca352bb3e6b8217de81d2ad7be4789799d6df9776e3d1113"
+    },
+    {
+      "id": "agent-skills-portable",
+      "filename": "agent-skills-v1.0.0.tar.gz",
+      "url": "/downloads/agent-skills-v1.0.0.tar.gz",
+      "platform": "any OS (Linux / macOS / WSL)",
+      "kind": "skills_only",
+      "size_bytes": 14868,
+      "sha256": "c5beb469c55bf7692427f1d7791640fd388950428cb2a92370bd86372edfc6b3"
+    },
+    {
+      "id": "arlog-installer-sh",
+      "filename": "install.sh",
+      "url": "/downloads/install.sh",
+      "platform": "POSIX bash + curl + sha256sum",
+      "kind": "installer",
+      "size_bytes": 3802,
+      "sha256": "88ca97d8d4f1a0a205d4e8b20c4878baa983ce1ea0879fa2d85393d8f50478e3"
+    }
+  ],
+  "skills": [
+    {
+      "name": "arlog-ops",
+      "stage": "Ledger & Proof Gate",
+      "files": 1
+    },
+    {
+      "name": "req-analyzer",
+      "stage": "Phase 1 \u00b7 Requirements Brief",
+      "files": 1
+    },
+    {
+      "name": "jit-spec",
+      "stage": "Phase 2 \u00b7 Technical Spec",
+      "files": 2
+    },
+    {
+      "name": "spec-implement",
+      "stage": "Phase 3 \u00b7 Fail-Closed Implement",
+      "files": 2
+    },
+    {
+      "name": "redteam-review",
+      "stage": "Phase 4 \u00b7 Adversarial Audit",
+      "files": 2
+    },
+    {
+      "name": "session-handoff",
+      "stage": "Phase 5 \u00b7 Context Handoff",
+      "files": 1
+    }
+  ]
+}

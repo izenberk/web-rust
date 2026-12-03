@@ -19,7 +19,8 @@ export const RECONNECT_MAX_MS = 10_000;
 export const RECONNECT_JITTER_MS = 250;
 export const PING_INTERVAL_MS = 2_000;
 
-export type ActiveTab = "overview" | "load_arena";
+export type ActiveTab = "overview" | "load_arena" | "arlog" | "docs";
+export type DocsSection = "arlog" | "skills" | "mission_control";
 export type TraceFilterLevel = "all" | TraceLevel;
 
 export type ConnectionState =
@@ -48,6 +49,7 @@ export interface LoadRunEntry {
 
 export interface MissionControlState {
   readonly activeTab: ActiveTab;
+  readonly docsSection: DocsSection;
   readonly connection: ConnectionState;
   readonly lastSeq: number | null;
   readonly seqGapCount: number;
@@ -86,6 +88,8 @@ export type StoreEvent =
   | { readonly type: "ws_bad_frame"; readonly detail: string }
   | { readonly type: "server_envelope"; readonly envelope: ServerEnvelope; readonly nowMs: number }
   | { readonly type: "select_tab"; readonly tab: ActiveTab }
+  | { readonly type: "select_docs_section"; readonly section: DocsSection }
+  | { readonly type: "sync_route"; readonly tab: ActiveTab; readonly docsSection: DocsSection }
   | { readonly type: "pin_ab_slot"; readonly slot: "A" | "B"; readonly runKey: number }
   | { readonly type: "clear_ab_slot"; readonly slot: "A" | "B" }
   | { readonly type: "set_trace_filter"; readonly level: TraceFilterLevel }
@@ -121,9 +125,13 @@ export function computeReconnectDelayMs(attempt: number, randomUnit = 0): number
   return expBackoff + jitter;
 }
 
-export function createInitialState(): MissionControlState {
+export function createInitialState(initialRoute?: {
+  readonly tab: ActiveTab;
+  readonly docsSection: DocsSection;
+}): MissionControlState {
   return {
-    activeTab: "overview",
+    activeTab: initialRoute?.tab ?? "overview",
+    docsSection: initialRoute?.docsSection ?? "arlog",
     connection: { status: "connecting", attempt: 0 },
     lastSeq: null,
     seqGapCount: 0,
@@ -316,6 +324,12 @@ export function reduceState(state: MissionControlState, event: StoreEvent): Miss
 
     case "select_tab":
       return { ...state, activeTab: event.tab };
+
+    case "select_docs_section":
+      return { ...state, activeTab: "docs", docsSection: event.section };
+
+    case "sync_route":
+      return { ...state, activeTab: event.tab, docsSection: event.docsSection };
 
     case "pin_ab_slot": {
       const entry = findRunByKey(state.runHistory, event.runKey);

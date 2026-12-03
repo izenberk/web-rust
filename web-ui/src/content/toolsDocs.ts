@@ -1,0 +1,433 @@
+import type { DocsSection } from "../state/store";
+
+export const MAX_DOC_SEARCH_CHARS = 128;
+
+export interface DocTableRow {
+  readonly col1: string;
+  readonly col2: string;
+  readonly col3: string;
+}
+
+export interface DocEntry {
+  readonly id: string;
+  readonly section: DocsSection;
+  readonly code: string;
+  readonly title: string;
+  readonly badge: string;
+  readonly summary: string;
+  readonly tags: readonly string[];
+  readonly bullets?: readonly string[];
+  readonly tableHeaders?: readonly [string, string, string];
+  readonly tableRows?: readonly DocTableRow[];
+  readonly snippetTitle?: string;
+  readonly snippet?: string;
+}
+
+export interface DocsSectionMeta {
+  readonly id: DocsSection;
+  readonly path: string;
+  readonly code: string;
+  readonly label: string;
+  readonly description: string;
+}
+
+export const DOCS_SECTIONS: readonly DocsSectionMeta[] = [
+  {
+    id: "arlog",
+    path: "/docs/arlog",
+    code: "DOC_01",
+    label: "arlog v1.0 CLI & MCP",
+    description: "CLI reference, 8 stdio JSON-RPC 2.0 MCP tools, exit codes, allowlist rules, and BLAKE3 integrity.",
+  },
+  {
+    id: "skills",
+    path: "/docs/skills",
+    code: "DOC_02",
+    label: "Global Agent Skills",
+    description: "6-skill closed-loop workflow (req-analyzer → jit-spec → spec-implement → redteam-review → handoff).",
+  },
+  {
+    id: "mission_control",
+    path: "/docs/mission-control",
+    code: "DOC_03",
+    label: "Mission Control & Ops",
+    description: "Dual-runtime architecture, HTTP/WS endpoints, strict CSP security headers, and VPS pull-deploy.",
+  },
+];
+
+export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
+  // ===================== SECTION 1: ARLOG v1.0 CLI & MCP =====================
+  {
+    id: "arlog-cli-read-proof",
+    section: "arlog",
+    code: "ARLOG_01",
+    title: "CLI Reference — Read, Replay & OS-Verified Proofs",
+    badge: "SAFE FOR AGENTS & HUMANS",
+    summary:
+      "Read-only projections, BLAKE3 chain verification, deterministic replay, and deny-by-default OS proof execution. All subcommands accept --workspace <PATH> and --branch <NAME> (except init).",
+    tags: ["CLI", "status", "verify", "prove", "replay", "tail"],
+    tableHeaders: ["Command", "Purpose", "Key Flags / Behavior"],
+    tableRows: [
+      {
+        col1: "arlog status --handoff",
+        col2: "Emit <= 16 KiB YAML A2A handoff projection",
+        col3: "[--tail 0..=100] | [--markdown] | [--write-session-md] | [--json]",
+      },
+      {
+        col1: "arlog verify",
+        col2: "Verify BLAKE3 cryptographic hash chain from GENESIS to tip",
+        col3: "Exits 0 on intact chain, 3 on tamper/corruption or halted branch",
+      },
+      {
+        col1: "arlog prove --task <T> -- <BIN> [ARGS]",
+        col2: "Execute allowlisted binary directly & record verified_by_os proof",
+        col3: "[--allow-red] permits recording RED reproduction without exit 3",
+      },
+      {
+        col1: "arlog tail -n 20",
+        col2: "Inspect recent ledger events or follow live appends",
+        col3: "[--since-seq SEQ] [-f|--follow] [--poll-ms 50..=5000] [--json]",
+      },
+      {
+        col1: "arlog replay --at <SEQ>",
+        col2: "Deterministically reconstruct branch SessionState at sequence SEQ",
+        col3: "[--json] for structured snapshot auditing",
+      },
+    ],
+  },
+  {
+    id: "arlog-cli-tier2",
+    section: "arlog",
+    code: "ARLOG_02",
+    title: "CLI Reference — Tier-2 HumanCli Authority Commands",
+    badge: "HUMAN-INITIATED ONLY",
+    summary:
+      "Mutating governance commands reserved strictly for human operators in the local terminal. AI agents must request authorization via arlog_request_human rather than invoking these unilaterally.",
+    tags: ["Tier-2", "HumanCli", "goal", "approve", "decide", "revoke", "fork", "unhalt"],
+    tableHeaders: ["Command", "Governance Action", "Authority Boundary"],
+    tableRows: [
+      {
+        col1: "arlog init [--no-mcp-json]",
+        col2: "Bootstrap .arlog/ ledger, config.json, and .mcp.json",
+        col3: "Never run automatically without explicit human approval",
+      },
+      {
+        col1: 'arlog goal "<TEXT>"',
+        col2: "Commit an Intent event updating the active branch objective",
+        col3: "Sets top-level target displayed in status --handoff",
+      },
+      {
+        col1: "arlog approve (--req ID | --task T)",
+        col2: "Resolve a pending blocking AUTHORIZE / ESCALATE gate",
+        col3: "Unblocks agent workflow after human review",
+      },
+      {
+        col1: "arlog decide ... [--waive-proof]",
+        col2: "Record Tier-2 decision or issue explicit proof waiver",
+        col3: "Only Tier-2 waiver may satisfy COMPLETED without Proof(GREEN)",
+      },
+      {
+        col1: "arlog revoke --seq <N> --reason ...",
+        col2: "Supersede a prior decision cleanly in the append-only log",
+        col3: "Preserves immutable audit trail without rewriting history",
+      },
+      {
+        col1: "arlog fork --at <SEQ> --name <BR>",
+        col2: "Fork an isolated copy-on-write ledger branch from sequence SEQ",
+        col3: "Branch names <= 64 B ([A-Za-z0-9._-], no ..)",
+      },
+      {
+        col1: 'arlog unhalt --reason "<TEXT>"',
+        col2: "Verify integrity and clear a halted branch after remediation",
+        col3: "Mandatory recovery step when halted: true",
+      },
+    ],
+  },
+  {
+    id: "arlog-mcp-tools",
+    section: "arlog",
+    code: "ARLOG_03",
+    title: "MCP v1.0 Server — 8 Daemonless stdio JSON-RPC Tools",
+    badge: "TIER-1 AGENT_RECORDED",
+    summary:
+      "Run via `arlog mcp` (configured in .mcp.json). Enforces additionalProperties: false, <= 128 B identifiers, <= 65,536 B max event size, <= 16,384 B proof output snippet, and hot-reloads .arlog/config.json on every call.",
+    tags: ["MCP", "JSON-RPC", "arlog_run_proof", "arlog_get_state", "arlog_append_event"],
+    tableHeaders: ["MCP Tool", "Required / Key Parameters", "Contract & Guardrail"],
+    tableRows: [
+      {
+        col1: "arlog_get_state",
+        col2: "branch?, format? ('handoff'|'json'), tail_limit? (0..=100)",
+        col3: "Returns compact <= 16 KiB YAML handoff (default) or full JSON",
+      },
+      {
+        col1: "arlog_verify_chain",
+        col2: "branch?",
+        col3: "Verifies BLAKE3 chain from GENESIS -> { branch, verified, verified_events }",
+      },
+      {
+        col1: "arlog_append_event",
+        col2: "type ('rationale'|'tool_call'|'file_diff'|'state_update'), payload",
+        col3: "COMPLETED requires evidence { kind:'proof', seq } or human_waiver; forbidden otherwise",
+      },
+      {
+        col1: "arlog_run_proof",
+        col2: "task, program, args? (<= 64 items)",
+        col3: "Deny-by-default allowlist; forbids all shell wrappers; appends verified_by_os Proof",
+      },
+      {
+        col1: "arlog_request_human",
+        col2: "request_id, task, intent ('INFORM'|'COLLECT'|'AUTHORIZE'|'ESCALATE'), question",
+        col3: "AUTHORIZE and ESCALATE require blocking: true and pause agent until Tier-2 CLI approval",
+      },
+      {
+        col1: "arlog_record_decision",
+        col2: "decision, rationale, request_id?, task?",
+        col3: "Soft Tier-1 AgentRecorded decision; cannot clear gates or waive proofs",
+      },
+      {
+        col1: "arlog_get_recent_events",
+        col2: "branch?, limit? (1..=1000), since_seq?",
+        col3: "Streams structured delta events for auditing or handoff reconstruction",
+      },
+      {
+        col1: "arlog_get_branch_state",
+        col2: "branch?, switch? (default false)",
+        col3: "In-memory branch switch without mutating .arlog/HEAD",
+      },
+    ],
+  },
+  {
+    id: "arlog-allowlist-exit-codes",
+    section: "arlog",
+    code: "ARLOG_04",
+    title: "Proof Allowlist Config & Exit Code Contract",
+    badge: "DENY-BY-DEFAULT",
+    summary:
+      "Proof execution blocks shell wrappers (sh, bash, zsh, dash, fish, env, xargs, cmd, pwsh) so commands cannot smuggle arbitrary chained scripts. Configure direct binaries in .arlog/config.json.",
+    tags: ["config.json", "allowlist", "exit codes", "security", "sandbox"],
+    bullets: [
+      "Exit 0 — Success (Proof(GREEN), prove --allow-red on RED, or clean MCP EOF).",
+      "Exit 1 — Runtime/I/O error, lock timeout, allowlist denial, or domain validation failure.",
+      "Exit 2 — CLI usage error, invalid flags/identifiers, or ambiguous approve --task.",
+      "Exit 3 — Integrity failure (BLAKE3 mismatch, corrupt log, halted branch) or Proof(RED) without --allow-red.",
+    ],
+    snippetTitle: ".arlog/config.json & Antigravity MCP Config Example",
+    snippet: `# 1. .arlog/config.json (direct binary allowlist — no shell wrappers)
+{
+  "schema_version": 1,
+  "allowlist": [
+    { "program": "cargo", "allowed_arg_prefixes": ["fmt", "clippy", "test", "check"], "timeout_secs": 300 },
+    { "program": "npm", "allowed_arg_prefixes": ["--prefix", "run"], "timeout_secs": 180 }
+  ],
+  "custom_redact_patterns": [],
+  "lock_timeout_secs": 5,
+  "log_rotation_bytes": 5242880
+}
+
+# 2. ~/.gemini/config/mcp_config.json (Antigravity CLI global MCP server)
+{
+  "mcpServers": {
+    "arlog": { "command": "/home/izenberk/.local/bin/arlog", "args": ["mcp"] }
+  }
+}`,
+  },
+
+  // ===================== SECTION 2: GLOBAL AGENT SKILLS =====================
+  {
+    id: "skills-pipeline-overview",
+    section: "skills",
+    code: "SKILLS_01",
+    title: "Closed-Loop Engineering Pipeline (6 Global Skills)",
+    badge: "SPEC-DRIVEN WORKFLOW",
+    summary:
+      "Every non-trivial change flows through a strict 5-phase pipeline backed continuously by arlog-ops so requirements, specs, implementation, red-team findings, and OS proofs never drift.",
+    tags: ["workflow", "pipeline", "req-analyzer", "jit-spec", "spec-implement", "redteam-review"],
+    snippetTitle: "End-to-End Agent Workflow Topology",
+    snippet: `[Session Start] arlog-ops -> read handoff + verify BLAKE3 chain
+       |
+       v
+1. req-analyzer   -> Interrogate 5 axes -> Freeze Requirements Brief (docs/briefs/)
+       |             (arlog-ops logs brief path + settled trade-offs)
+       v
+2. jit-spec       -> Audit mechanisms -> Emit Falsifiable Spec (docs/specs/ -> LOCKED)
+       |             (arlog-ops logs locked spec + compile-time caps)
+       v
+3. spec-implement -> Implement strictly inside AGENTS.md boundaries + quality gates
+       |             (arlog-ops runs OS-verified Proof(GREEN) before COMPLETED)
+       v
+4. redteam-review -> Adversarial audit on diff, bounds, concurrency, missing oracles
+       |             (arlog-ops logs verdict + verification evidence)
+       v
+5. session-handoff -> Compress state + rejected dead-ends into 40-70 line handoff`,
+  },
+  {
+    id: "skills-ownership-matrix",
+    section: "skills",
+    code: "SKILLS_02",
+    title: "AGENTS.md Ownership Modes & Skill Contracts",
+    badge: "WRITE BOUNDARIES",
+    summary:
+      "Global skills read AGENTS.md first to enforce hard ownership boundaries, zero unapproved dependencies, and mandatory quality gates across polyglot repos.",
+    tags: ["AGENTS.md", "ownership", "human-crafted", "agent-delegated", "shared-contract"],
+    tableHeaders: ["Ownership Mode", "Allowed Skill Actions", "Hard Prohibition"],
+    tableRows: [
+      {
+        col1: "human-crafted",
+        col2: "jit-spec emits public signatures & oracles; redteam-review audits read-only",
+        col3: "Agents NEVER edit src/ implementation files or write bodies",
+      },
+      {
+        col1: "shared-contract",
+        col2: "Propose schema changes in spec; edit only after spec is LOCKED",
+        col3: "Zero silent wire/type drift across Rust & TypeScript boundaries",
+      },
+      {
+        col1: "agent-delegated",
+        col2: "Full implementation strictly from a LOCKED spec via spec-implement",
+        col3: "No unapproved Cargo.toml/package.json deps; never weaken lints/gates",
+      },
+    ],
+  },
+  {
+    id: "skills-install-locations",
+    section: "skills",
+    code: "SKILLS_03",
+    title: "Installing & Updating Global Skills Across CLI Tools",
+    badge: "PORTABLE MARKDOWN",
+    summary:
+      "The packaged bundle installs clean Markdown skills (with Rust reference sheets and zero OS metadata artifacts) into your global config directory so every repository inherits them without duplicating local .agents/ folders.",
+    tags: ["install", "skills", "global", "antigravity", "codex", "claude"],
+    bullets: [
+      "Default install target: ~/.gemini/config/skills/<skill-name>/SKILL.md (override with --skills-dir).",
+      "Works identically on Linux, macOS, and WSL via agent-skills-v1.0.0.tar.gz.",
+      "Remove shadowed repo-local .agents/skills/ copies once global skills are installed so updates propagate everywhere.",
+    ],
+    snippetTitle: "Install Global Skills to Custom Directory",
+    snippet: `# Linux x86_64 full bundle (arlog binary + 6 global skills)
+./install.sh --bin-dir "$HOME/.local/bin" --skills-dir "$HOME/.gemini/config/skills"
+
+# Portable skills-only install (macOS / ARM64 / custom agents dir)
+./install.sh --skills-only --skills-dir "$HOME/.agents/skills"`,
+  },
+
+  // ===================== SECTION 3: MISSION CONTROL & OPS =====================
+  {
+    id: "mc-http-ws-surface",
+    section: "mission_control",
+    code: "OPS_01",
+    title: "HTTP & WebSocket v1 Surface (Single Static Binary)",
+    badge: "STRICT CSP + FAIL-CLOSED",
+    summary:
+      "Axum serves the embedded Vite production bundle, explicit SPA routes, health probes, WebSocket telemetry, and SHA-256-verified downloads from one static musl binary with zero disk I/O at request time.",
+    tags: ["HTTP", "WebSocket", "routes", "CSP", "rust-embed", "downloads"],
+    tableHeaders: ["Endpoint", "Method & Content-Type", "Cache & Security Policy"],
+    tableRows: [
+      {
+        col1: "/, /arlog, /docs, /docs/{arlog,skills,mission-control}",
+        col2: "GET · text/html; charset=utf-8",
+        col3: "no-cache · nosniff, DENY, no-referrer, strict self-only CSP",
+      },
+      {
+        col1: "/downloads/*.tar.gz",
+        col2: "GET · application/gzip (attachment)",
+        col3: "public, max-age=86400 · prefix-scoped downloads/ only",
+      },
+      {
+        col1: "/downloads/install.sh, /downloads/SHA256SUMS, /downloads/manifest.json",
+        col2: "GET · text/plain or application/json",
+        col3: "no-cache · strict filename validation & security headers",
+      },
+      {
+        col1: "/health, /healthz",
+        col2: "GET · application/json",
+        col3: "Returns status, protocol_version, peers, queue depth, active job",
+      },
+      {
+        col1: "/ws",
+        col2: "GET Upgrade · JSON v1 (<= 16 KiB ingress)",
+        col3: "200 global viewers, 5/IP, CF-Connecting-IP aware, 10 s lag cutoff",
+      },
+    ],
+  },
+  {
+    id: "mc-dual-runtime-guardrails",
+    section: "mission_control",
+    code: "OPS_02",
+    title: "Dual-Runtime Isolation & VPS Resource Ceilings",
+    badge: "PHASE 1 INVARIANTS",
+    summary:
+      "Control-plane responsiveness always outranks raw benchmark saturation on 1–2 vCPU hosts. Heavy benchmarks run on a separate Tokio runtime against pre-allocated memory under a 5-second cooperative watchdog.",
+    tags: ["Tokio", "rt-control", "rt-workload", "systemd", "cgroup", "TrackingAllocator"],
+    bullets: [
+      "rt-control (<= 2 workers): Axum HTTP/WS, 100 ms HUD ticks, fair FIFO queue (cap 32, 1/IP/5 s), live trace fan-out.",
+      "rt-workload (1 worker + 1 blocking coordinator): single active heavy job, <= 64 MiB pre-allocated LoadArena, 5 s cooperative stop flag.",
+      "systemd hardening: NoNewPrivileges=true, ProtectSystem=strict, ProtectHome=true, MemoryHigh=512M, MemoryMax=1G, CPUQuota=180%, TasksMax=64.",
+      "Phase 2/3 roadmap preserved untouched: lab-sympathy (False Sharing, AoS vs SoA), lab-storage (Binary WAL + CRC32/Bloom), lab-consensus (5-Node Deterministic Raft).",
+    ],
+  },
+  {
+    id: "mc-deploy-quality-gates",
+    section: "mission_control",
+    code: "OPS_03",
+    title: "Pull-Only VPS Deploy & Quality Gate Runbook",
+    badge: "ZERO SSH IN CI",
+    summary:
+      "GitHub Actions verifies the tooling bundle, builds web-ui + static x86_64-unknown-linux-musl binary, runs smoke tests on /, /arlog, /docs, /downloads/manifest.json, and publishes to GitHub Releases. The VPS pulls outbound-only via deploy-pull.sh.",
+    tags: ["deploy-pull.sh", "quality-gates.sh", "musl", "SHA-256", "Cloudflare Tunnel"],
+    snippetTitle: "Local Verification & VPS Pull-Deploy Commands",
+    snippet: `# Run full repository quality gates (bundle verify + TS + Rust + deploy tests)
+./scripts/quality-gates.sh
+
+# Refresh packaged arlog v1.0 + global skills bundle after updating tools
+bash scripts/package-arlog-bundle.sh --build
+
+# Pull and atomically swap latest verified release on VPS (with rollback backup)
+/opt/mission-control/deploy-pull.sh latest`,
+  },
+];
+
+/**
+ * Deterministic, bounded client-side filter for `/docs` entries.
+ */
+export function filterDocEntries(
+  entries: readonly DocEntry[],
+  section: DocsSection,
+  rawQuery: string,
+): readonly DocEntry[] {
+  const sectionEntries = entries.filter((e) => e.section === section);
+  const query = rawQuery.slice(0, MAX_DOC_SEARCH_CHARS).trim().toLowerCase();
+  if (query.length === 0) {
+    return sectionEntries;
+  }
+
+  return sectionEntries.filter((entry) => {
+    if (
+      entry.title.toLowerCase().includes(query) ||
+      entry.summary.toLowerCase().includes(query) ||
+      entry.code.toLowerCase().includes(query) ||
+      entry.badge.toLowerCase().includes(query)
+    ) {
+      return true;
+    }
+    if (entry.tags.some((t) => t.toLowerCase().includes(query))) {
+      return true;
+    }
+    if (entry.bullets?.some((b) => b.toLowerCase().includes(query))) {
+      return true;
+    }
+    if (
+      entry.tableRows?.some(
+        (r) =>
+          r.col1.toLowerCase().includes(query) ||
+          r.col2.toLowerCase().includes(query) ||
+          r.col3.toLowerCase().includes(query),
+      )
+    ) {
+      return true;
+    }
+    if (entry.snippet?.toLowerCase().includes(query)) {
+      return true;
+    }
+    return false;
+  });
+}

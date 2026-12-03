@@ -10,6 +10,21 @@ use crate::MAX_ASSET_PATH_BYTES;
 /// Strict Content-Security-Policy permitting only self-hosted scripts/styles and same-origin WS.
 pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; connect-src 'self' ws: wss:; style-src 'self'; script-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 
+/// Relative asset prefix permitted to serve packaged bundle downloads (`.tar.gz`, `.sh`, `SHA256SUMS`).
+pub const DOWNLOADS_PREFIX: &str = "downloads/";
+
+/// Explicit allowlisted SPA HTML routes served by `server-control` (unknown paths fail closed with 404).
+pub const SPA_ROUTE_PATHS: &[&str] = &[
+    "/",
+    "/arlog",
+    "/arlog/",
+    "/docs",
+    "/docs/",
+    "/docs/arlog",
+    "/docs/skills",
+    "/docs/mission-control",
+];
+
 /// Embedded Vite production bundle from `web-ui/dist/` (disk-backed in debug, static bytes in release).
 #[derive(Embed)]
 #[folder = "../../web-ui/dist"]
@@ -42,10 +57,47 @@ pub fn sanitize_asset_path(raw_path: &str) -> Option<&str> {
     Some(rel)
 }
 
-/// Resolves a strict allowlisted `Content-Type` from the asset's file extension.
+fn ends_with_ascii_ignore_case(haystack: &str, suffix: &str) -> bool {
+    let Some(start) = haystack.len().checked_sub(suffix.len()) else {
+        return false;
+    };
+    haystack
+        .get(start..)
+        .is_some_and(|tail| tail.eq_ignore_ascii_case(suffix))
+}
+
+fn is_safe_download_filename(name: &str) -> bool {
+    !name.is_empty()
+        && !name.starts_with('.')
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_')
+}
+
+/// Resolves a strict allowlisted `Content-Type` from the asset's relative path.
+///
+/// Packaged download types (`.tar.gz`, `.sh`, and `SHA256SUMS`) are permitted strictly
+/// under the `downloads/` prefix and rejected everywhere else.
 #[must_use]
 pub fn content_type_for_path(path: &str) -> Option<&'static str> {
-    let file_name = path.rsplit('/').next()?;
+    let rel = path.strip_prefix('/').unwrap_or(path);
+    let file_name = rel.rsplit('/').next()?;
+
+    if let Some(download_rel) = rel.strip_prefix(DOWNLOADS_PREFIX)
+        && !download_rel.contains('/')
+        && is_safe_download_filename(download_rel)
+    {
+        if download_rel == "SHA256SUMS" {
+            return Some("text/plain; charset=utf-8");
+        }
+        if ends_with_ascii_ignore_case(download_rel, ".tar.gz") {
+            return Some("application/gzip");
+        }
+        if ends_with_ascii_ignore_case(download_rel, ".sh") {
+            return Some("text/plain; charset=utf-8");
+        }
+    }
+
     let ext = file_name.rsplit_once('.')?.1;
     if ext.eq_ignore_ascii_case("html") {
         Some("text/html; charset=utf-8")
@@ -68,12 +120,36 @@ pub fn content_type_for_path(path: &str) -> Option<&'static str> {
     }
 }
 
-/// Selects `Cache-Control` policy: hashed `/assets/*` are immutable; HTML/root uses `no-cache`.
+/// Builds a safe `Content-Disposition: attachment` header strictly for downloadable
+/// archives (`.tar.gz`) and installer scripts (`.sh`) under `downloads/`.
+#[must_use]
+pub fn content_disposition_for_path(path: &str) -> Option<String> {
+    let rel = sanitize_asset_path(path)?;
+    let file_name = rel.strip_prefix(DOWNLOADS_PREFIX)?;
+    if file_name.contains('/') || !is_safe_download_filename(file_name) {
+        return None;
+    }
+    if ends_with_ascii_ignore_case(file_name, ".tar.gz")
+        || ends_with_ascii_ignore_case(file_name, ".sh")
+    {
+        Some(format!("attachment; filename=\"{file_name}\""))
+    } else {
+        None
+    }
+}
+
+/// Selects `Cache-Control` policy: hashed `/assets/*` are immutable; versioned
+/// `/downloads/*.tar.gz` bundles cache for 24 h; HTML, manifests, checksums, and scripts use `no-cache`.
 #[must_use]
 pub fn cache_control_for_path(path: &str) -> &'static str {
     let rel = path.strip_prefix('/').unwrap_or(path);
     if rel.starts_with("assets/") {
         "public, max-age=31536000, immutable"
+    } else if let Some(download_rel) = rel.strip_prefix(DOWNLOADS_PREFIX)
+        && !download_rel.contains('/')
+        && ends_with_ascii_ignore_case(download_rel, ".tar.gz")
+    {
+        "public, max-age=86400"
     } else {
         "no-cache"
     }
@@ -125,13 +201,28 @@ pub fn serve_embedded_asset(raw_path: &str) -> Response {
         return not_found_response();
     };
 
-    build_asset_response(file.data, content_type, cache_control_for_path(rel))
+    let disposition = content_disposition_for_path(rel);
+    build_asset_response_with_disposition(
+        file.data,
+        content_type,
+        cache_control_for_path(rel),
+        disposition.as_deref(),
+    )
 }
 
 fn build_asset_response(
     data: std::borrow::Cow<'static, [u8]>,
     content_type: &'static str,
     cache_control: &'static str,
+) -> Response {
+    build_asset_response_with_disposition(data, content_type, cache_control, None)
+}
+
+fn build_asset_response_with_disposition(
+    data: std::borrow::Cow<'static, [u8]>,
+    content_type: &'static str,
+    cache_control: &'static str,
+    content_disposition: Option<&str>,
 ) -> Response {
     let mut resp = Response::new(Body::from(data));
     *resp.status_mut() = StatusCode::OK;
@@ -141,6 +232,11 @@ fn build_asset_response(
         header::CACHE_CONTROL,
         HeaderValue::from_static(cache_control),
     );
+    if let Some(disp) = content_disposition
+        && let Ok(val) = HeaderValue::from_str(disp)
+    {
+        headers.insert(header::CONTENT_DISPOSITION, val);
+    }
     apply_security_headers(headers);
     resp
 }

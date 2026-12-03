@@ -40,6 +40,9 @@ jobs:
           cache: npm
           cache-dependency-path: web-ui/package-lock.json
 
+      - name: Verify packaged arlog tooling bundle integrity
+        run: bash scripts/package-arlog-bundle.sh --verify
+
       - name: Verify and build embedded web-ui bundle
         working-directory: web-ui
         run: |
@@ -94,6 +97,9 @@ jobs:
             done
             curl -fsS "http://127.0.0.1:${SMOKE_PORT}/health" | grep -q '"status":"ok"'
             curl -fsS "http://127.0.0.1:${SMOKE_PORT}/" | grep -q 'MISSION CONTROL'
+            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/arlog" | grep -q 'MISSION CONTROL'
+            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/docs" | grep -q 'MISSION CONTROL'
+            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/downloads/manifest.json" | grep -q '"arlog_version"'
           )
 
           rm -rf dist-release

@@ -79,7 +79,8 @@ pub const MAX_ASSET_PATH_BYTES: usize = 256;
 pub const DEFAULT_APP_PORT: u16 = 8080;
 
 pub use assets::{
-    CONTENT_SECURITY_POLICY, EmbeddedUiAssets, build_index_response, cache_control_for_path,
+    CONTENT_SECURITY_POLICY, DOWNLOADS_PREFIX, EmbeddedUiAssets, SPA_ROUTE_PATHS,
+    build_index_response, cache_control_for_path, content_disposition_for_path,
     content_type_for_path, sanitize_asset_path, serve_embedded_asset, serve_embedded_index,
 };
 pub use config::{ServerConfig, parse_bind_env};

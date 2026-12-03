@@ -25,6 +25,7 @@ import {
   deriveQueueBanner,
   resolveAbRuns,
   type ActiveTab,
+  type DocsSection,
   type LoadRunEntry,
   type MissionControlState,
   type StoreEvent,
@@ -36,6 +37,8 @@ export interface ViewActions {
   readonly submitJob: (req: LoadJobRequest) => void;
   readonly cancelJob: (jobId: number) => void;
   readonly reconnect: () => void;
+  readonly onArlogVisible?: () => void;
+  readonly onDocsSectionRender?: (section: DocsSection) => void;
 }
 
 function requireEl<T extends HTMLElement>(id: string): T {
@@ -84,9 +87,13 @@ export class MissionControlView {
   // Navigation & panels
   private readonly navOverview = requireEl<HTMLButtonElement>("nav-overview");
   private readonly navLoadArena = requireEl<HTMLButtonElement>("nav-load-arena");
+  private readonly navArlog = requireEl<HTMLButtonElement>("nav-arlog");
+  private readonly navDocs = requireEl<HTMLButtonElement>("nav-docs");
   private readonly navSeqMeta = requireEl<HTMLElement>("nav-seq-meta");
   private readonly panelOverview = requireEl<HTMLElement>("panel-overview");
   private readonly panelLoadArena = requireEl<HTMLElement>("panel-load-arena");
+  private readonly panelArlog = requireEl<HTMLElement>("panel-arlog");
+  private readonly panelDocs = requireEl<HTMLElement>("panel-docs");
   private readonly btnLaunchArena = requireEl<HTMLButtonElement>("btn-launch-arena");
   private readonly globalNotice = requireEl<HTMLElement>("global-notice");
 
@@ -165,6 +172,8 @@ export class MissionControlView {
 
     this.navOverview.addEventListener("click", () => selectTab("overview"));
     this.navLoadArena.addEventListener("click", () => selectTab("load_arena"));
+    this.navArlog.addEventListener("click", () => selectTab("arlog"));
+    this.navDocs.addEventListener("click", () => selectTab("docs"));
     this.btnLaunchArena.addEventListener("click", () => selectTab("load_arena"));
     this.btnReconnect.addEventListener("click", () => this.actions.reconnect());
 
@@ -313,10 +322,26 @@ export class MissionControlView {
 
   private renderNavAndPanels(state: MissionControlState): void {
     const isOverview = state.activeTab === "overview";
+    const isLoadArena = state.activeTab === "load_arena";
+    const isArlog = state.activeTab === "arlog";
+    const isDocs = state.activeTab === "docs";
+
     this.panelOverview.hidden = !isOverview;
-    this.panelLoadArena.hidden = isOverview;
+    this.panelLoadArena.hidden = !isLoadArena;
+    this.panelArlog.hidden = !isArlog;
+    this.panelDocs.hidden = !isDocs;
+
     this.navOverview.classList.toggle("nav-item-active", isOverview);
-    this.navLoadArena.classList.toggle("nav-item-active", !isOverview);
+    this.navLoadArena.classList.toggle("nav-item-active", isLoadArena);
+    this.navArlog.classList.toggle("nav-item-active", isArlog);
+    this.navDocs.classList.toggle("nav-item-active", isDocs);
+
+    if (isArlog) {
+      this.actions.onArlogVisible?.();
+    }
+    if (isDocs) {
+      this.actions.onDocsSectionRender?.(state.docsSection);
+    }
   }
 
   private renderNotice(state: MissionControlState): void {
