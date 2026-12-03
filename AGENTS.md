@@ -23,3 +23,10 @@
 ## Repo-Specific Invariants
 - Never add dependencies to `Cargo.toml` or `package.json` without explicit approval in the active spec.
 - Never bypass `./scripts/quality-gates.sh` or weaken workspace lints to get a green build.
+
+## Execution Ledger (arlog)
+This repository uses `arlog` as the source of truth for execution state and verification.
+- Load and follow the `arlog-ops` global skill for all ledger operations.
+- Session Start: Read the latest handoff/dashboard projection before planning or editing code.
+- State Transitions: Record frozen briefs, locked specs, and settled architectural trade-offs.
+- Verification Gate: Run verification through the `arlog` verifier before marking any task complete, then update handoff state.
