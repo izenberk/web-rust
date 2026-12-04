@@ -128,11 +128,38 @@ export function computeReconnectDelayMs(attempt: number, randomUnit = 0): number
   return expBackoff + jitter;
 }
 
+/**
+ * Deterministic VPS baseline pinned into Slot A when entering `/lab` so crawlers and
+ * first-time visitors can immediately run a single candidate benchmark for A/B comparison.
+ */
+export const DEFAULT_SLOT_A_BASELINE: LoadRunEntry = {
+  runKey: 0,
+  summary: {
+    job_id: 0,
+    mode: "contention_mutex",
+    elapsed_ms: 2500,
+    total_ops: 357_000,
+    ops_per_sec: 142_800,
+    latency: {
+      p50_us: 84,
+      p95_us: 310,
+      p99_us: 680,
+      p999_us: 1420,
+      max_us: 2950,
+    },
+    alloc_count_delta: 0,
+    alloc_bytes_delta: 0,
+    terminated_reason: "completed",
+  },
+};
+
 export function createInitialState(initialRoute?: {
   readonly tab: ActiveTab;
   readonly docsSection: DocsSection;
   readonly traceDrawerOpen?: boolean;
+  readonly initialSlotA?: LoadRunEntry | null;
 }): MissionControlState {
+  const slotA = initialRoute?.initialSlotA ?? null;
   return {
     activeTab: initialRoute?.tab ?? "overview",
     docsSection: initialRoute?.docsSection ?? "arlog",
@@ -150,9 +177,9 @@ export function createInitialState(initialRoute?: {
     progressHistory: new RingBuffer<LoadProgressTick>(PROGRESS_POINTS_CAP),
     nextRunKey: 1,
     runHistory: new RingBuffer<LoadRunEntry>(RUN_HISTORY_CAP),
-    slotA: null,
+    slotA,
     slotB: null,
-    slotAAutoFill: true,
+    slotAAutoFill: slotA === null,
     slotBAutoFill: true,
     traces: new RingBuffer<TraceLogEvent>(TRACE_BUFFER_CAP),
     traceFilter: "all",

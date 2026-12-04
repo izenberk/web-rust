@@ -1,0 +1,488 @@
+//! Spec 09 falsifiable acceptance oracles (Oracles 5–8):
+//! - Editorial zero-HUD / zero-WS isolation & SEO metadata
+//! - `/lab` isolated workspace with pre-populated `Slot A` baseline & Lab CSP
+//! - DBeaver-style `/tools/arlog` instant download hero + `308` legacy redirects
+//! - `/admin/*` fail-closed `404` when unconfigured, Cloudflare Access identity check,
+//!   constant-time token + HMAC CSRF enforcement, atomic create/edit/publish/delete, & draft isolation.
+
+use std::fs;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use lab_loadtest::LoadArena;
+use server_control::{
+    ADMIN_CSP, AdminAuthConfig, AllocSnapshotFn, CONTENT_SECURITY_POLICY, DualRuntime,
+    EDITORIAL_CSP, RunningServer, ServerConfig, new_trace_channel,
+};
+use telemetry_alloc::AllocSnapshot;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+static DIR_SEQ: AtomicU64 = AtomicU64::new(0);
+
+fn unique_data_dir(label: &str) -> PathBuf {
+    let n = DIR_SEQ.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!(
+        "web-rust-slice09-{label}-{}-{n}",
+        std::process::id()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    dir
+}
+
+fn test_alloc_fn() -> AllocSnapshotFn {
+    Arc::new(|| AllocSnapshot {
+        heap_in_use_bytes: 2_097_152,
+        total_alloc_ops: 200,
+        total_dealloc_ops: 180,
+        total_alloc_bytes: 4_194_304,
+        total_dealloc_bytes: 2_097_152,
+    })
+}
+
+fn spawn_with_config(mut config: ServerConfig) -> (DualRuntime, RunningServer) {
+    config.bind_addr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0);
+    config.control_worker_threads = 1;
+    let runtimes = DualRuntime::build(&config).expect("dual runtime builds");
+    let arena = Arc::new(LoadArena::new().expect("load arena builds"));
+    let workload_handle = runtimes.workload.handle().clone();
+    let (trace_tx, _keepalive) = new_trace_channel();
+
+    let server = runtimes
+        .control
+        .block_on(RunningServer::spawn(
+            config,
+            arena,
+            test_alloc_fn(),
+            workload_handle,
+            trace_tx,
+        ))
+        .expect("server spawns");
+    (runtimes, server)
+}
+
+async fn raw_http(addr: SocketAddr, request: &str) -> (u16, String, String) {
+    let mut stream = TcpStream::connect(addr).await.expect("connect");
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write request");
+
+    let mut raw = Vec::new();
+    tokio::time::timeout(Duration::from_secs(5), stream.read_to_end(&mut raw))
+        .await
+        .expect("read in time")
+        .expect("read body");
+
+    let text = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+    let status = head
+        .lines()
+        .next()
+        .and_then(|line| line.split_whitespace().nth(1))
+        .and_then(|c| c.parse::<u16>().ok())
+        .unwrap_or(0);
+    (status, head.to_owned(), body.to_owned())
+}
+
+fn header_val<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    let needle = name.to_ascii_lowercase();
+    for line in head.lines().skip(1) {
+        if let Some((k, v)) = line.split_once(':')
+            && k.trim().to_ascii_lowercase() == needle
+        {
+            return Some(v.trim());
+        }
+    }
+    None
+}
+
+#[test]
+fn oracle_5_and_6_editorial_isolation_seo_and_lab_baseline() {
+    let dir = unique_data_dir("editorial");
+    let cfg = ServerConfig {
+        content_data_dir: dir.clone(),
+        ..ServerConfig::default()
+    };
+    let (runtimes, server) = spawn_with_config(cfg);
+    let addr = server.local_addr;
+
+    runtimes.control.block_on(async move {
+        for path in [
+            "/",
+            "/articles",
+            "/articles/dual-runtime-tail-latency",
+            "/tools",
+            "/tools/arlog",
+            "/about",
+        ] {
+            let req =
+                format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let (st, head, body) = raw_http(addr, &req).await;
+            assert_eq!(st, 200, "{path} must return 200");
+            assert_eq!(
+                header_val(&head, "content-security-policy"),
+                Some(EDITORIAL_CSP),
+                "{path} must enforce editorial CSP"
+            );
+            assert!(body.contains("<title>"), "{path}: missing title");
+            assert!(
+                body.contains("rel=\"canonical\""),
+                "{path}: missing canonical"
+            );
+            assert!(body.contains("og:title"), "{path}: missing og:title");
+            assert!(
+                !body.contains("hud-bar"),
+                "{path}: must NOT render Runtime HUD"
+            );
+            assert!(
+                !body.contains("trace-drawer"),
+                "{path}: must NOT render Trace Drawer"
+            );
+            assert!(!body.contains("/ws"), "{path}: must NOT reference /ws");
+        }
+
+        // SEO feeds & editorial static assets
+        for (path, expected_substr) in [
+            ("/robots.txt", "Disallow: /admin/"),
+            ("/sitemap.xml", "/articles/dual-runtime-tail-latency"),
+            ("/rss.xml", "<rss version=\"2.0\">"),
+            ("/assets/editorial-v4.css", "@view-transition"),
+            ("/assets/editorial-v3.js", "enhanceProseCodeBlocks"),
+            ("/assets/studio-v2.js", "parseMarkdownToBlocks"),
+            ("/assets/studio-v2.js", "focusFirstBodyLine"),
+            ("/assets/studio-v2.js", "isImeEnter"),
+        ] {
+            let req =
+                format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let (st, head, body) = raw_http(addr, &req).await;
+            assert_eq!(st, 200, "{path} must return 200");
+            assert!(
+                body.contains(expected_substr),
+                "{path} missing expected content"
+            );
+            if path == "/assets/studio-v2.js" {
+                assert_eq!(
+                    header_val(&head, "cache-control"),
+                    Some("private, no-cache"),
+                    "studio script must not be trapped behind immutable caching"
+                );
+            }
+        }
+
+        // Oracle 6: /lab returns isolated Mission Control HTML with Lab CSP & Slot A baseline
+        let (st_lab, head_lab, body_lab) = raw_http(
+            addr,
+            "GET /lab HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_lab, 200, "/lab must return 200");
+        assert_eq!(
+            header_val(&head_lab, "content-security-policy"),
+            Some(CONTENT_SECURITY_POLICY),
+            "/lab must use Lab CSP allowing WebSocket"
+        );
+        assert!(body_lab.contains("MISSION CONTROL"));
+        assert!(
+            body_lab.contains("142,800 ops/s"),
+            "/lab Slot A must include baseline metrics"
+        );
+        assert!(
+            body_lab.contains("href=\"/articles\""),
+            "/lab must share site top nav"
+        );
+        assert!(
+            !body_lab.contains("panel-arlog")
+                && !body_lab.contains("panel-docs")
+                && !body_lab.contains("panel-overview"),
+            "/lab must not duplicate legacy /arlog, /docs, or overview panels"
+        );
+
+        server.shutdown().await;
+    });
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn oracle_7_dbeaver_download_hero_and_308_legacy_redirects() {
+    let dir = unique_data_dir("redirects");
+    let cfg = ServerConfig {
+        content_data_dir: dir.clone(),
+        ..ServerConfig::default()
+    };
+    let (runtimes, server) = spawn_with_config(cfg);
+    let addr = server.local_addr;
+
+    runtimes.control.block_on(async move {
+        let (st_t, _, body_t) = raw_http(
+            addr,
+            "GET /tools/arlog HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_t, 200);
+        assert!(body_t.contains("id=\"dl-hero\""));
+        assert!(body_t.contains("id=\"dl-primary-btn\""));
+        assert!(body_t.contains("/downloads/arlog-v1.1.2-linux-x86_64-bundle.tar.gz"));
+        assert!(body_t.contains("/downloads/agent-skills-v1.1.2.tar.gz"));
+        assert!(body_t.contains("/downloads/install.sh"));
+
+        for (legacy, target) in [
+            ("/arlog", "/tools/arlog"),
+            ("/arlog/", "/tools/arlog"),
+            ("/docs", "/tools"),
+            ("/docs/", "/tools"),
+            ("/docs/arlog", "/tools/arlog"),
+            ("/docs/skills", "/tools/agent-skills"),
+            ("/docs/mission-control", "/tools/mission-control"),
+        ] {
+            let req =
+                format!("GET {legacy} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let (st, head, _) = raw_http(addr, &req).await;
+            assert_eq!(st, 308, "{legacy} must return 308 Permanent Redirect");
+            assert_eq!(header_val(&head, "location"), Some(target));
+        }
+
+        server.shutdown().await;
+    });
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn oracle_8_admin_fail_closed_auth_csrf_and_live_article_crud() {
+    // Part A: When ADMIN_AUTH_TOKEN is unset, ALL /admin/* routes fail closed with 404.
+    let dir_disabled = unique_data_dir("admin-disabled");
+    let cfg_disabled = ServerConfig {
+        content_data_dir: dir_disabled.clone(),
+        admin_auth: None,
+        ..ServerConfig::default()
+    };
+    let (rt_a, srv_a) = spawn_with_config(cfg_disabled);
+    let addr_a = srv_a.local_addr;
+    rt_a.control.block_on(async move {
+        for path in [
+            "/admin",
+            "/admin/",
+            "/admin/login",
+            "/admin/articles",
+            "/admin/articles/new",
+            "/admin/about/edit",
+        ] {
+            let req =
+                format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let (st, _, _) = raw_http(addr_a, &req).await;
+            assert_eq!(st, 404, "disabled admin {path} must fail closed with 404");
+        }
+        srv_a.shutdown().await;
+    });
+    let _ = fs::remove_dir_all(&dir_disabled);
+
+    // Part B: With ADMIN_AUTH_TOKEN + CF_ACCESS_TEAM_EMAIL enabled, verify defense-in-depth & CRUD.
+    let dir = unique_data_dir("admin-enabled");
+    let token = "test-super-secret-admin-token-0123456789";
+    let auth =
+        AdminAuthConfig::new(Some(token), Some("owner@izenberk.com")).expect("valid admin auth");
+    let csrf = auth.csrf_token();
+
+    let cfg = ServerConfig {
+        content_data_dir: dir.clone(),
+        admin_auth: Some(auth),
+        ..ServerConfig::default()
+    };
+    let (rt_b, srv_b) = spawn_with_config(cfg);
+    let addr = srv_b.local_addr;
+
+    rt_b.control.block_on(async move {
+        // 1. Missing Cloudflare Access headers -> 403 Forbidden on /admin
+        let (st_no_cf, _, _) = raw_http(
+            addr,
+            "GET /admin HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(
+            st_no_cf, 403,
+            "missing Cloudflare Access identity must return 403"
+        );
+
+        // 1b. Authenticated GET /admin renders Owner Studio dashboard; GET /admin/articles redirects to /admin
+        let req_dash = format!(
+            "GET /admin HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Connection: close\r\n\r\n"
+        );
+        let (st_dash, _, body_dash) = raw_http(addr, &req_dash).await;
+        assert_eq!(st_dash, 200);
+        assert!(body_dash.contains("Owner Studio"));
+        assert!(body_dash.contains("/admin/about/edit"));
+
+        let req_legacy_dash = format!(
+            "GET /admin/articles HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Connection: close\r\n\r\n"
+        );
+        let (st_legacy_dash, head_legacy_dash, _) = raw_http(addr, &req_legacy_dash).await;
+        assert_eq!(st_legacy_dash, 303);
+        assert_eq!(header_val(&head_legacy_dash, "location"), Some("/admin"));
+
+        // 2. Valid CF headers without token -> POST returns 401
+        let body_unauth = format!(
+            "csrf_token={csrf}&slug=unauth-post&title=T&summary=S&tags=rust&raw_markdown=Hello"
+        );
+        let req_unauth = format!(
+            "POST /admin/articles HTTP/1.1\r\nHost: localhost\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body_unauth.len(),
+            body_unauth
+        );
+        let (st_unauth, _, _) = raw_http(addr, &req_unauth).await;
+        assert_eq!(st_unauth, 401, "unauthenticated POST must return 401");
+
+        // 3. Valid Bearer token + CF headers but BAD CSRF -> 403
+        let body_bad_csrf =
+            "csrf_token=wrong&slug=bad-csrf&title=T&summary=S&tags=rust&raw_markdown=Hello";
+        let req_bad_csrf = format!(
+            "POST /admin/articles HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body_bad_csrf.len(),
+            body_bad_csrf
+        );
+        let (st_csrf, _, _) = raw_http(addr, &req_bad_csrf).await;
+        assert_eq!(st_csrf, 403, "invalid CSRF token must return 403");
+
+        // 4. Create a PRIVATE DRAFT -> 303 redirect, NOT visible on public /articles/{slug}
+        let body_draft = format!(
+            "csrf_token={csrf}&slug=studio-draft&title=Studio+Draft&summary=Private+draft+test&tags=rust&raw_markdown=%23%23+Private"
+        );
+        let req_draft = format!(
+            "POST /admin/articles HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body_draft.len(),
+            body_draft
+        );
+        let (st_create_draft, head_draft, _) = raw_http(addr, &req_draft).await;
+        assert_eq!(st_create_draft, 303);
+        assert_eq!(
+            header_val(&head_draft, "location"),
+            Some("/admin?saved=studio-draft")
+        );
+        assert_eq!(header_val(&head_draft, "content-security-policy"), Some(ADMIN_CSP));
+
+        let (st_pub_draft, _, _) = raw_http(
+            addr,
+            "GET /articles/studio-draft HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_pub_draft, 404, "unpublished draft must return 404 publicly");
+
+        // 5. Publish the article -> immediately visible on GET /articles/studio-draft
+        let body_pub = format!(
+            "csrf_token={csrf}&slug=studio-draft&title=Studio+Live&summary=Published+live&tags=rust&published=true&raw_markdown=%23%23+Live+Now%0A%0A%3Cscript%3Ealert(1)%3C/script%3E"
+        );
+        let req_pub = format!(
+            "POST /admin/articles/studio-draft HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body_pub.len(),
+            body_pub
+        );
+        let (st_upd, _, _) = raw_http(addr, &req_pub).await;
+        assert_eq!(st_upd, 303);
+
+        let (st_live, _, body_live) = raw_http(
+            addr,
+            "GET /articles/studio-draft HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_live, 200);
+        assert!(body_live.contains("Studio Live"));
+        assert!(body_live.contains("Live Now"));
+        assert!(!body_live.contains("<script>"), "XSS must be stripped on publish");
+
+        // 6. Delete the article -> returns 404 immediately
+        let body_del = format!("csrf_token={csrf}");
+        let req_del = format!(
+            "POST /admin/articles/studio-draft/delete HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body_del.len(),
+            body_del
+        );
+        let (st_del, _, _) = raw_http(addr, &req_del).await;
+        assert_eq!(st_del, 303);
+
+        let (st_gone, _, _) = raw_http(
+            addr,
+            "GET /articles/studio-draft HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_gone, 404);
+
+        // 7. Edit singleton About Me page via /admin/about -> reflects on GET /about & never leaks into /articles
+        let body_about = format!(
+            "csrf_token={csrf}&title=Updated+About+Korn&summary=New+bio+summary&raw_markdown=%23%23+Bio+Updated%0A%0A%3Cscript%3Ebad()%3C/script%3E"
+        );
+        let req_about = format!(
+            "POST /admin/about HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body_about.len(),
+            body_about
+        );
+        let (st_about_post, head_about_post, _) = raw_http(addr, &req_about).await;
+        assert_eq!(st_about_post, 303);
+        assert_eq!(
+            header_val(&head_about_post, "location"),
+            Some("/admin?saved=about")
+        );
+
+        let (st_about_get, _, body_about_get) = raw_http(
+            addr,
+            "GET /about HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_about_get, 200);
+        assert!(body_about_get.contains("Updated About Korn"));
+        assert!(body_about_get.contains("Bio Updated"));
+        assert!(!body_about_get.contains("<script>"));
+
+        let (st_articles_get, _, body_articles_get) = raw_http(
+            addr,
+            "GET /articles HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_articles_get, 200);
+        assert!(!body_articles_get.contains("Updated About Korn"));
+
+        srv_b.shutdown().await;
+    });
+
+    let _ = fs::remove_dir_all(&dir);
+}

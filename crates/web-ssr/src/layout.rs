@@ -1,0 +1,168 @@
+//! Shared Precision Engineering Editorial document shell and persistent clean navigation.
+
+use crate::html::HtmlBuf;
+use crate::{EDITORIAL_CSS_PATH, EDITORIAL_JS_PATH};
+
+/// Active top-level navigation section for highlighting `aria-current="page"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavSection {
+    Home,
+    Lab,
+    Articles,
+    Tools,
+    About,
+    Admin,
+    None,
+}
+
+/// SEO, OpenGraph, and document metadata for a server-rendered page.
+#[derive(Debug, Clone)]
+pub struct PageMeta<'a> {
+    pub title: &'a str,
+    pub description: &'a str,
+    pub canonical_url: &'a str,
+    pub og_type: &'a str,
+    pub active_nav: NavSection,
+    pub json_ld: Option<String>,
+    pub noindex: bool,
+}
+
+/// Renders a complete HTML5 editorial document with strict CSP external assets and zero telemetry HUD.
+pub fn render_document(meta: &PageMeta<'_>, render_main: impl FnOnce(&mut HtmlBuf)) -> String {
+    let mut h = HtmlBuf::with_capacity(12_288);
+    h.raw("<!doctype html>\n<html lang=\"en\">\n<head>\n");
+    h.raw("  <meta charset=\"UTF-8\">\n");
+    h.raw("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, viewport-fit=cover\">\n");
+    h.raw("  <meta name=\"color-scheme\" content=\"dark\">\n");
+    h.raw("  <title>");
+    h.text(meta.title);
+    h.raw("</title>\n");
+
+    h.raw("  <meta name=\"description\"");
+    h.attr("content", meta.description);
+    h.raw(">\n");
+
+    if meta.noindex {
+        h.raw("  <meta name=\"robots\" content=\"noindex, nofollow\">\n");
+    }
+
+    h.raw("  <link rel=\"canonical\"");
+    h.attr("href", meta.canonical_url);
+    h.raw(">\n");
+    h.raw("  <link rel=\"alternate\" type=\"application/rss+xml\" title=\"izenberk.com Articles RSS\" href=\"/rss.xml\">\n");
+
+    // OpenGraph & Twitter Cards
+    h.raw("  <meta property=\"og:site_name\" content=\"izenberk.com\">\n");
+    h.raw("  <meta property=\"og:type\"");
+    h.attr("content", meta.og_type);
+    h.raw(">\n");
+    h.raw("  <meta property=\"og:title\"");
+    h.attr("content", meta.title);
+    h.raw(">\n");
+    h.raw("  <meta property=\"og:description\"");
+    h.attr("content", meta.description);
+    h.raw(">\n");
+    h.raw("  <meta property=\"og:url\"");
+    h.attr("content", meta.canonical_url);
+    h.raw(">\n");
+    h.raw("  <meta name=\"twitter:card\" content=\"summary\">\n");
+    h.raw("  <meta name=\"twitter:title\"");
+    h.attr("content", meta.title);
+    h.raw(">\n");
+    h.raw("  <meta name=\"twitter:description\"");
+    h.attr("content", meta.description);
+    h.raw(">\n");
+
+    h.raw("  <link rel=\"stylesheet\"");
+    h.attr("href", EDITORIAL_CSS_PATH);
+    h.raw(">\n");
+
+    if let Some(json_ld) = &meta.json_ld {
+        h.raw("  <script type=\"application/ld+json\">");
+        h.json_ld(json_ld);
+        h.raw("</script>\n");
+    }
+
+    h.raw("</head>\n<body class=\"ed-body\">\n");
+    h.raw("<a class=\"skip-link\" href=\"#main-content\">Skip to main content</a>\n");
+    render_top_nav(&mut h, meta.active_nav);
+
+    h.raw("<main class=\"ed-main\" id=\"main-content\" tabindex=\"-1\">\n");
+    render_main(&mut h);
+    h.raw("</main>\n");
+
+    render_footer(&mut h);
+
+    h.raw("<script defer");
+    h.attr("src", EDITORIAL_JS_PATH);
+    h.raw("></script>\n</body>\n</html>\n");
+    h.into_string()
+}
+
+fn render_top_nav(h: &mut HtmlBuf, active: NavSection) {
+    h.raw("<header class=\"site-header\">\n");
+    h.raw("  <div class=\"site-header-inner\">\n");
+    h.raw("    <a class=\"site-brand\" href=\"/\">\n");
+    h.raw("      <span class=\"brand-mark\" aria-hidden=\"true\"></span>\n");
+    h.raw("      <span class=\"brand-name\">izenberk</span>\n");
+    h.raw("      <span class=\"brand-tag mono\">rust · systems</span>\n");
+    h.raw("    </a>\n");
+    h.raw("    <nav class=\"site-nav\" aria-label=\"Primary\">\n");
+    render_nav_link(h, "/", "Home", active == NavSection::Home, false);
+    render_nav_link(h, "/lab", "Lab", active == NavSection::Lab, true);
+    render_nav_link(
+        h,
+        "/articles",
+        "Articles",
+        active == NavSection::Articles,
+        false,
+    );
+    render_nav_link(h, "/tools", "Tools", active == NavSection::Tools, false);
+    render_nav_link(h, "/about", "About", active == NavSection::About, false);
+    h.raw("    </nav>\n");
+    h.raw("  </div>\n");
+    h.raw("</header>\n");
+}
+
+fn render_nav_link(
+    h: &mut HtmlBuf,
+    href: &'static str,
+    label: &'static str,
+    is_active: bool,
+    is_lab: bool,
+) {
+    h.raw("      <a class=\"nav-link");
+    if is_active {
+        h.raw(" nav-link-active");
+    }
+    if is_lab {
+        h.raw(" nav-link-lab");
+    }
+    h.raw("\"");
+    h.attr("href", href);
+    if is_active {
+        h.raw(" aria-current=\"page\"");
+    }
+    h.raw(">");
+    h.text(label);
+    h.raw("</a>\n");
+}
+
+fn render_footer(h: &mut HtmlBuf) {
+    h.raw("<footer class=\"site-footer\">\n");
+    h.raw("  <div class=\"site-footer-inner\">\n");
+    h.raw("    <div class=\"footer-left\">\n");
+    h.raw("      <span class=\"footer-brand\">Korn-aphichit Ngaopan (@izenberk)</span>\n");
+    h.raw("      <span class=\"footer-sep\" aria-hidden=\"true\">·</span>\n");
+    h.raw("      <span class=\"mono footer-meta\">Single Static Rust Binary · Zero Runtime JS Deps</span>\n");
+    h.raw("    </div>\n");
+    h.raw("    <div class=\"footer-links mono\">\n");
+    h.raw("      <a href=\"/lab\">Systems Lab</a>\n");
+    h.raw("      <a href=\"/tools/arlog\">arlog</a>\n");
+    h.raw("      <a href=\"/rss.xml\">RSS</a>\n");
+    h.raw("      <a href=\"/sitemap.xml\">Sitemap</a>\n");
+    h.raw("      <a href=\"https://github.com/izenberk/web-rust\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub</a>\n");
+    h.raw("    </div>\n");
+    h.raw("  </div>\n");
+    h.raw("</footer>\n");
+}

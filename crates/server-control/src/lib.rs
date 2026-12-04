@@ -10,8 +10,11 @@
     )
 )]
 
+pub mod admin_auth;
+pub mod admin_routes;
 pub mod assets;
 pub mod config;
+pub mod editorial;
 pub mod error;
 pub mod hub;
 pub mod ip;
@@ -78,12 +81,14 @@ pub const MAX_ASSET_PATH_BYTES: usize = 256;
 /// Default TCP port used when neither `BIND_ADDR` nor `APP_PORT` is set.
 pub const DEFAULT_APP_PORT: u16 = 8080;
 
+pub use admin_auth::{ADMIN_COOKIE_NAME, AdminAuthConfig, AdminAuthVerdict};
 pub use assets::{
     CONTENT_SECURITY_POLICY, DOWNLOADS_PREFIX, EmbeddedUiAssets, SPA_ROUTE_PATHS,
     build_index_response, cache_control_for_path, content_disposition_for_path,
     content_type_for_path, sanitize_asset_path, serve_embedded_asset, serve_embedded_index,
 };
 pub use config::{ServerConfig, parse_bind_env};
+pub use editorial::{ADMIN_CSP, EDITORIAL_CSP};
 pub use error::ServerControlError;
 pub use hub::{AllocSnapshotFn, ControlHub};
 pub use ip::{ForwardingHeaders, IpCidr, extract_client_ip, extract_client_ip_from_headers};

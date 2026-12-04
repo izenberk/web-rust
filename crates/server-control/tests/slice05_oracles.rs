@@ -401,7 +401,7 @@ fn oracle_5_embedded_ui_bundle_e2e_serving() {
     runtimes.control.block_on(async move {
         let (status, head, body) = raw_http_request(
             addr,
-            "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+            "GET /lab HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
         )
         .await;
 

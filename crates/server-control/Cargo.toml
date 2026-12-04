@@ -9,17 +9,22 @@ workspace = true
 
 [dependencies]
 axum.workspace = true
+content-store = { path = "../content-store" }
 futures-util.workspace = true
+hmac.workspace = true
 lab-loadtest = { path = "../lab-loadtest" }
 protocol-schema = { path = "../protocol-schema" }
 rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
+subtle.workspace = true
 telemetry-alloc = { path = "../telemetry-alloc" }
 thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+web-ssr = { path = "../web-ssr" }
 
 [dev-dependencies]
 tokio-tungstenite.workspace = true

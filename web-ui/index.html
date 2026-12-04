@@ -3,633 +3,479 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Rust Systems Mission Control — Live Telemetry &amp; Tail-Latency Lab</title>
+    <meta name="color-scheme" content="dark" />
+    <title>Systems Lab — Rust Systems Mission Control | izenberk</title>
+    <meta
+      name="description"
+      content="Isolated live Rust telemetry HUD (10 Hz), dual Tokio runtimes, and interactive tail-latency Load Arena."
+    />
+    <link rel="canonical" href="https://izenberk.com/lab" />
+    <meta property="og:site_name" content="izenberk.com" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Systems Lab — Rust Systems Mission Control | izenberk" />
+    <meta
+      property="og:description"
+      content="Watch live Rust heap allocations and Linux VmRSS stream at 10 Hz while running lock-contention and zero-copy benchmarks."
+    />
     <link rel="stylesheet" href="/src/styles/main.css" />
   </head>
-  <body>
-    <div id="app" class="mc-shell">
-      <!-- ZONE 1: TOP — ALWAYS-ON RUNTIME HUD -->
-      <header class="hud-bar" aria-label="Always-On Runtime Telemetry HUD">
-        <div class="hud-brand-group">
-          <button
-            id="btn-nav-toggle"
-            type="button"
-            class="btn btn-xs nav-toggle-btn"
-            aria-label="Toggle navigation menu"
-            aria-controls="nav-rail"
-            aria-expanded="false"
-          >
-            &#9776;
-          </button>
-          <div class="hud-brand">
-            <span class="hud-title">MISSION CONTROL</span>
-            <span class="hud-subtitle">rust-2rt • phase-1</span>
-          </div>
-        </div>
-
-        <div class="hud-metrics">
-          <div class="hud-metric hud-metric-chart">
-            <div class="hud-metric-text">
-              <span class="hud-label">HEAP IN-USE</span>
-              <span id="hud-heap" class="hud-value mono">--</span>
-            </div>
-            <canvas id="canvas-hud-heap" class="hud-spark" width="120" height="32" aria-label="Heap usage sparkline"></canvas>
-          </div>
-
-          <div class="hud-metric">
-            <span class="hud-label">OS RSS</span>
-            <span id="hud-rss" class="hud-value mono">--</span>
-          </div>
-
-          <div class="hud-metric hud-metric-chart">
-            <div class="hud-metric-text">
-              <span class="hud-label">ALLOC / FREE</span>
-              <span id="hud-alloc-rate" class="hud-value mono">--</span>
-            </div>
-            <canvas id="canvas-hud-alloc" class="hud-spark" width="120" height="32" aria-label="Allocation rate sparkline"></canvas>
-          </div>
-
-          <div class="hud-metric">
-            <span class="hud-label">WORKLOAD TASKS</span>
-            <span id="hud-tasks" class="hud-value mono">0</span>
-          </div>
-
-          <div class="hud-metric">
-            <span class="hud-label">PEERS</span>
-            <span id="hud-peers" class="hud-value mono">0</span>
-          </div>
-
-          <div class="hud-metric">
-            <span class="hud-label">UPTIME</span>
-            <span id="hud-uptime" class="hud-value mono">00:00:00</span>
-          </div>
-
-          <div class="hud-metric">
-            <span class="hud-label">WS RTT</span>
-            <span id="hud-rtt" class="hud-value mono">--</span>
-          </div>
-        </div>
-
-        <div class="hud-conn">
-          <span id="hud-conn-badge" class="conn-badge conn-connecting">CONNECTING</span>
-          <button id="btn-reconnect" type="button" class="btn btn-xs">Reconnect</button>
+  <body class="lab-body">
+    <a class="skip-link" href="#stage-main">Skip to Systems Lab</a>
+    <div id="app" class="lab-shell">
+      <!-- SHARED SITE TOP NAVIGATION (visually unified with editorial pages) -->
+      <header class="site-header">
+        <div class="site-header-inner">
+          <a class="site-brand" href="/">
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span class="brand-name">izenberk</span>
+            <span class="brand-tag mono">rust · systems</span>
+          </a>
+          <nav class="site-nav" aria-label="Primary">
+            <a class="nav-link" href="/">Home</a>
+            <a class="nav-link nav-link-lab nav-link-active" href="/lab" aria-current="page">Lab</a>
+            <a class="nav-link" href="/articles">Articles</a>
+            <a class="nav-link" href="/tools">Tools</a>
+            <a class="nav-link" href="/about">About</a>
+          </nav>
         </div>
       </header>
 
-      <!-- COMPACT VIEWPORT QUICK TAB BAR (<= 980px) -->
-      <nav id="mobile-tab-bar" class="mobile-tab-bar" aria-label="Primary Sections">
-        <button type="button" class="mobile-tab-btn mobile-tab-active" data-mobile-tab="overview" aria-current="page">
-          <span class="mobile-tab-code mono">00</span>
-          <span class="mobile-tab-label">Overview</span>
-        </button>
-        <button type="button" class="mobile-tab-btn" data-mobile-tab="load_arena">
-          <span class="mobile-tab-code mono">01</span>
-          <span class="mobile-tab-label">Load Arena</span>
-        </button>
-        <button type="button" class="mobile-tab-btn" data-mobile-tab="arlog">
-          <span class="mobile-tab-code mono">TL</span>
-          <span class="mobile-tab-label">/arlog</span>
-        </button>
-        <button type="button" class="mobile-tab-btn" data-mobile-tab="docs">
-          <span class="mobile-tab-code mono">DC</span>
-          <span class="mobile-tab-label">/docs</span>
-        </button>
-      </nav>
-
-      <!-- MIDDLE: LEFT SYSTEM TREE + CENTER INTERACTIVE LAB STAGE -->
-      <div class="mc-workspace">
-        <div id="nav-backdrop" class="nav-backdrop" hidden aria-hidden="true"></div>
-        <!-- ZONE 2: LEFT — SYSTEM TREE & RECRUITER FAST-TRACK -->
-        <aside id="nav-rail" class="nav-rail" aria-label="System Modules">
-          <div class="nav-drawer-head">
-            <span class="nav-drawer-title mono">SYSTEM NAVIGATION</span>
-            <button id="btn-nav-close" type="button" class="btn btn-xs nav-close-btn" aria-label="Close navigation menu">
-              &#10005;
-            </button>
-          </div>
-          <div class="nav-section-title">SYSTEM TREE</div>
-          <nav class="nav-list">
-            <button id="nav-overview" type="button" class="nav-item nav-item-active" data-tab="overview">
-              <span class="nav-code">00</span>
-              <span class="nav-text">
-                <span class="nav-name">00_OVERVIEW.md</span>
-                <span class="nav-desc">System Overview &amp; Spec</span>
-              </span>
-            </button>
-
-            <button id="nav-load-arena" type="button" class="nav-item" data-tab="load_arena">
-              <span class="nav-code">01</span>
-              <span class="nav-text">
-                <span class="nav-name">01_LOAD_ARENA</span>
-                <span class="nav-desc">Contention &amp; Zero-Copy Lab</span>
-              </span>
-            </button>
-          </nav>
-
-          <div class="nav-section-title">AI TOOLING &amp; DOCS</div>
-          <nav class="nav-list" aria-label="AI Tooling and Documentation">
-            <button id="nav-arlog" type="button" class="nav-item" data-tab="arlog">
-              <span class="nav-code">TL</span>
-              <span class="nav-text">
-                <span class="nav-name">/arlog</span>
-                <span class="nav-desc">arlog v1.1 &amp; Skills Bundle</span>
-              </span>
-            </button>
-
-            <button id="nav-docs" type="button" class="nav-item" data-tab="docs">
-              <span class="nav-code">DC</span>
-              <span class="nav-text">
-                <span class="nav-name">/docs</span>
-                <span class="nav-desc">CLI, MCP, Skills &amp; Ops Docs</span>
-              </span>
-            </button>
-          </nav>
-
-          <div class="nav-section-title">ROADMAP MODULES</div>
-          <div class="nav-list nav-locked-list" aria-label="Planned Phase 2 and Phase 3 Modules">
-            <div class="nav-item nav-item-locked" aria-disabled="true">
-              <span class="nav-code">02</span>
-              <span class="nav-text">
-                <span class="nav-name">02_SYMPATHY_LAB</span>
-                <span class="nav-desc">False Sharing • AoS vs SoA</span>
-              </span>
-              <span class="phase-pill">P2</span>
+      <!-- DEDICATED /lab RUNTIME TELEMETRY BAR (10 Hz Always-On HUD) -->
+      <section class="hud-bar" aria-label="Live Runtime Telemetry HUD">
+        <div class="hud-bar-inner">
+          <div class="hud-identity">
+            <div class="hud-title-row">
+              <span class="hud-title mono">MISSION CONTROL</span>
+              <span id="hud-conn-badge" class="conn-badge conn-connecting mono">CONNECTING</span>
             </div>
-            <div class="nav-item nav-item-locked" aria-disabled="true">
-              <span class="nav-code">03</span>
-              <span class="nav-text">
-                <span class="nav-name">03_BINARY_WAL</span>
-                <span class="nav-desc">CRC32 • Bloom • Hex Inspector</span>
-              </span>
-              <span class="phase-pill">P2</span>
-            </div>
-            <div class="nav-item nav-item-locked" aria-disabled="true">
-              <span class="nav-code">04</span>
-              <span class="nav-text">
-                <span class="nav-name">04_RAFT_CHAOS</span>
-                <span class="nav-desc">5-Node Deterministic Raft</span>
-              </span>
-              <span class="phase-pill">P3</span>
+            <div class="hud-sub-row">
+              <span class="hud-subtitle mono">rt-control ↔ rt-workload · 10 Hz</span>
+              <button id="btn-reconnect" type="button" class="btn btn-ghost btn-xs">Reconnect</button>
             </div>
           </div>
 
-          <div class="nav-footer mono">
-            <div>PROTOCOL v1 • 10 Hz HUD</div>
-            <div id="nav-seq-meta">seq: -- • gaps: 0</div>
+          <div class="hud-metrics" role="region" aria-label="Live Process Metrics" tabindex="0">
+            <div class="hud-metric hud-metric-chart">
+              <div class="hud-metric-text">
+                <span class="hud-label mono">HEAP IN-USE</span>
+                <span id="hud-heap" class="hud-value mono">--</span>
+              </div>
+              <canvas
+                id="canvas-hud-heap"
+                class="hud-spark"
+                width="108"
+                height="28"
+                aria-label="Heap usage sparkline"
+              ></canvas>
+            </div>
+
+            <div class="hud-metric">
+              <span class="hud-label mono">OS VmRSS</span>
+              <span id="hud-rss" class="hud-value mono">--</span>
+            </div>
+
+            <div class="hud-metric hud-metric-chart">
+              <div class="hud-metric-text">
+                <span class="hud-label mono">ALLOC / FREE</span>
+                <span id="hud-alloc-rate" class="hud-value mono">--</span>
+              </div>
+              <canvas
+                id="canvas-hud-alloc"
+                class="hud-spark"
+                width="108"
+                height="28"
+                aria-label="Allocation rate sparkline"
+              ></canvas>
+            </div>
+
+            <div class="hud-metric">
+              <span class="hud-label mono">TASKS</span>
+              <span id="hud-tasks" class="hud-value mono">0</span>
+            </div>
+
+            <div class="hud-metric">
+              <span class="hud-label mono">PEERS</span>
+              <span id="hud-peers" class="hud-value mono">0</span>
+            </div>
+
+            <div class="hud-metric">
+              <span class="hud-label mono">UPTIME</span>
+              <span id="hud-uptime" class="hud-value mono">00:00:00</span>
+            </div>
+
+            <div class="hud-metric">
+              <span class="hud-label mono">WS RTT</span>
+              <span id="hud-rtt" class="hud-value mono">--</span>
+            </div>
           </div>
-        </aside>
-
-        <!-- ZONE 3: CENTER — INTERACTIVE LAB STAGE -->
-        <main id="stage-main" class="stage-main">
-          <div id="global-notice" class="notice-bar" hidden role="status" aria-live="polite"></div>
-
-          <!-- TAB 00: MISSION CONTROL DEMO PROJECT OVERVIEW -->
-          <section id="panel-overview" class="stage-panel" aria-label="Mission Control System Overview">
-            <div class="portfolio-hero">
-              <div class="hero-top-row">
-                <span class="availability-pill mono">
-                  <span class="pulse-dot" aria-hidden="true"></span>
-                  <span id="overview-status">LIVE PRODUCTION DEMO • RUST 2024</span>
-                </span>
-                <span id="overview-meta" class="hero-meta mono">SINGLE STATIC MUSL BINARY • DUAL TOKIO RUNTIMES • 10 Hz HUD</span>
-              </div>
-
-              <h1 id="overview-title" class="hero-name">Rust Systems Mission Control</h1>
-              <p id="overview-subtitle" class="hero-tagline">
-                Interactive live telemetry, runtime isolation, and tail-latency benchmarking on a compact Linux VPS.
-              </p>
-              <p id="overview-desc" class="hero-lead">
-                Watch real process heap allocations and Linux VmRSS stream every 100 ms while running isolated Load Arena benchmarks.
-              </p>
-
-              <div class="hero-actions">
-                <button id="btn-launch-arena" type="button" class="btn btn-primary btn-lg">
-                  Launch 01_LOAD_ARENA &rarr;
-                </button>
-                <div id="overview-links" class="profile-links"></div>
-              </div>
-
-              <div id="overview-author" class="hero-author mono">Built by Korn-aphichit Ngaopan (@izenberk)</div>
-            </div>
-
-            <!-- Live Systems Architecture Metrics -->
-            <div id="overview-metrics-grid" class="proof-grid" aria-label="Systems Engineering Metrics"></div>
-
-            <!-- Interactive Lab Modules Bento Grid -->
-            <section class="section-block" aria-label="Interactive Lab Modules">
-              <div class="section-heading-row">
-                <h2 class="section-heading">Interactive Lab Modules</h2>
-                <span class="mono muted">01_MODULES</span>
-              </div>
-              <div id="overview-modules-grid" class="bento-grid"></div>
-            </section>
-
-            <!-- Public Safety Guardrails -->
-            <section class="section-block" aria-label="Public Safety Guardrails">
-              <div class="section-heading-row">
-                <h2 class="section-heading">Fail-Closed Production Guardrails</h2>
-                <span class="mono muted">02_SAFETY_BOUNDS</span>
-              </div>
-              <div id="overview-guardrails-grid" class="guardrail-grid"></div>
-            </section>
-
-            <!-- Dual-Runtime Architecture & Crate Boundaries -->
-            <section class="section-block" aria-label="Dual-Runtime Architecture">
-              <div class="section-heading-row">
-                <h2 class="section-heading">Under the Hood — Process &amp; Crate Architecture</h2>
-                <span class="mono muted">03_ARCHITECTURE</span>
-              </div>
-
-              <div class="arch-grid">
-                <section class="info-card">
-                  <h3 class="card-title">Dual-Runtime Process Architecture</h3>
-                  <pre class="arch-diagram mono">+----------------------------------------------------------------------+
-| Browser Mission Control UI (Zero-Dep TS + HiDPI Canvas, rust-embed)  |
-+----------------------------------+-----------------------------------+
-                                   | HTTP/WS (v1 JSON, &lt;=16 KiB ingress)
-                                   v
-+----------------------------------------------------------------------+
-| Tokio Runtime #1: rt-control (Axum, 100ms HUD, Queue/Rate-Limiter)   |
-+------------------+--------------------------------+------------------+
-                   | Lock-Free Atomic Reads         | Bounded mpsc(1)
-                   v                                v
-+----------------------------------+  +--------------------------------+
-| TrackingAllocator + /proc/self   |  | Tokio Runtime #2: rt-workload  |
-| - Exact Heap Bytes &amp; ops/sec     |  | - Pre-allocated &lt;=64 MiB Arena |
-| - Linux VmRSS (or N/A fallback)  |  | - Contention &amp; Serialization   |
-+----------------------------------+  +--------------------------------+</pre>
-                </section>
-
-                <section class="info-card">
-                  <h3 class="card-title">Workspace Crate Boundaries (Phase 1)</h3>
-                  <dl class="crate-list mono">
-                    <div class="crate-row">
-                      <dt>protocol-schema</dt>
-                      <dd>Versioned WS contracts, fail-closed codecs, rkyv bytecheck, ts-rs parity</dd>
-                    </div>
-                    <div class="crate-row">
-                      <dt>telemetry-alloc</dt>
-                      <dd>TrackingAllocator (GlobalAlloc), Relaxed atomics, Linux /proc RSS</dd>
-                    </div>
-                    <div class="crate-row">
-                      <dt>lab-loadtest</dt>
-                      <dd>Mutex/RwLock/Lock-Free &amp; serde_json/rkyv targets, HDR Histogram</dd>
-                    </div>
-                    <div class="crate-row">
-                      <dt>server-control</dt>
-                      <dd>Dual runtimes, fair multiplayer queue, slow-viewer cutoff, rust-embed</dd>
-                    </div>
-                    <div class="crate-row">
-                      <dt>web-ui</dt>
-                      <dd>Zero-runtime-dep TypeScript SPA, bounded ring buffers, HiDPI Canvas</dd>
-                    </div>
-                  </dl>
-                </section>
-              </div>
-            </section>
-          </section>
-
-          <!-- TAB 01: INTERACTIVE LOAD ARENA -->
-          <section id="panel-load-arena" class="stage-panel" hidden aria-label="Concurrency and Load Arena">
-            <!-- Multiplayer Queue & Spectator Banner -->
-            <div id="queue-banner" class="queue-banner queue-idle">
-              <div class="queue-banner-text">
-                <div id="queue-headline" class="queue-headline">Load Arena Idle — Slot Open</div>
-                <div id="queue-detail" class="queue-detail mono">Connecting to Control Plane...</div>
-              </div>
-              <div class="queue-banner-actions">
-                <button id="btn-cancel-job" type="button" class="btn btn-danger" hidden>
-                  Cancel Queued Job
-                </button>
-              </div>
-            </div>
-
-            <div class="arena-top-grid">
-              <!-- Control Form -->
-              <form id="load-job-form" class="control-card" novalidate>
-                <div class="card-header-row">
-                  <h2 class="card-title">Benchmark Parameters</h2>
-                  <span class="mono muted">1 job / IP / 5s</span>
-                </div>
-
-                <label class="field">
-                  <span class="field-label">Benchmark Mode (Single Mode per Run)</span>
-                  <select id="input-mode" name="mode" class="input mono">
-                    <optgroup label="Contention Showdown">
-                      <option value="contention_mutex">Contention — std::sync::Mutex</option>
-                      <option value="contention_rw_lock">Contention — std::sync::RwLock</option>
-                      <option value="contention_lock_free">Contention — Lock-Free Sharded Atomic</option>
-                    </optgroup>
-                    <optgroup label="Serialization Showdown">
-                      <option value="serialization_json">Serialization — serde_json (allocating)</option>
-                      <option value="serialization_rkyv">Serialization — rkyv (zero-copy bytecheck)</option>
-                    </optgroup>
-                  </select>
-                </label>
-
-                <div class="field-row">
-                  <label class="field">
-                    <span class="field-label">Concurrency (1..64)</span>
-                    <input id="input-concurrency" name="concurrency" type="number" min="1" max="64" step="1" value="16" class="input mono" required />
-                  </label>
-
-                  <label class="field">
-                    <span class="field-label">Duration ms (250..5000)</span>
-                    <input id="input-duration" name="duration_ms" type="number" min="250" max="5000" step="250" value="2500" class="input mono" required />
-                  </label>
-
-                  <label class="field">
-                    <span class="field-label">Payload B (64..4096)</span>
-                    <input id="input-payload" name="payload_bytes" type="number" min="64" max="4096" step="64" value="512" class="input mono" required />
-                  </label>
-                </div>
-
-                <div class="preset-row">
-                  <span class="field-label">Quick Presets:</span>
-                  <button type="button" class="btn btn-xs" data-preset="mutex">Mutex Heavy</button>
-                  <button type="button" class="btn btn-xs" data-preset="lockfree">Lock-Free Heavy</button>
-                  <button type="button" class="btn btn-xs" data-preset="json">JSON 2 KiB</button>
-                  <button type="button" class="btn btn-xs" data-preset="rkyv">rkyv 2 KiB</button>
-                </div>
-
-                <div id="form-error" class="form-error" hidden role="alert"></div>
-
-                <div class="form-actions">
-                  <button id="btn-submit-job" type="submit" class="btn btn-primary">
-                    Submit Load Job
-                  </button>
-                </div>
-              </form>
-
-              <!-- Live Run Telemetry & Latency Chart -->
-              <section class="chart-card" aria-label="Live Tail Latency Stream">
-                <div class="card-header-row">
-                  <h2 id="live-chart-title" class="card-title">Live Tail Latency Stream</h2>
-                  <div class="legend-row mono">
-                    <span class="legend-item legend-p50">p50</span>
-                    <span class="legend-item legend-p95">p95</span>
-                    <span class="legend-item legend-p99">p99</span>
-                    <span class="legend-item legend-p999">p99.9</span>
-                  </div>
-                </div>
-
-                <div class="live-kpis mono">
-                  <div class="kpi-box">
-                    <span class="kpi-label">OPS / SEC</span>
-                    <span id="live-ops-sec" class="kpi-val">--</span>
-                  </div>
-                  <div class="kpi-box">
-                    <span class="kpi-label">TOTAL OPS</span>
-                    <span id="live-total-ops" class="kpi-val">--</span>
-                  </div>
-                  <div class="kpi-box">
-                    <span class="kpi-label">p50</span>
-                    <span id="live-p50" class="kpi-val val-p50">--</span>
-                  </div>
-                  <div class="kpi-box">
-                    <span class="kpi-label">p95</span>
-                    <span id="live-p95" class="kpi-val val-p95">--</span>
-                  </div>
-                  <div class="kpi-box">
-                    <span class="kpi-label">p99</span>
-                    <span id="live-p99" class="kpi-val val-p99">--</span>
-                  </div>
-                  <div class="kpi-box">
-                    <span class="kpi-label">p99.9</span>
-                    <span id="live-p999" class="kpi-val val-p999">--</span>
-                  </div>
-                  <div class="kpi-box">
-                    <span class="kpi-label">MAX</span>
-                    <span id="live-max" class="kpi-val">--</span>
-                  </div>
-                </div>
-
-                <canvas id="canvas-latency-trend" class="stage-canvas" width="640" height="210" aria-label="Live percentile latency chart"></canvas>
-              </section>
-            </div>
-
-            <!-- Side-by-Side A/B Comparison -->
-            <section class="compare-card" aria-label="Side-by-Side A/B Comparison">
-              <div class="card-header-row">
-                <h2 class="card-title">Side-by-Side A/B Comparison</h2>
-                <div class="compare-actions">
-                  <button id="btn-clear-a" type="button" class="btn btn-xs">Clear A</button>
-                  <button id="btn-clear-b" type="button" class="btn btn-xs">Clear B</button>
-                </div>
-              </div>
-
-              <div class="compare-grid">
-                <div class="slot-card slot-a">
-                  <div class="slot-header">
-                    <span class="slot-tag slot-tag-a">SLOT A (BASELINE)</span>
-                    <span id="slot-a-badge" class="term-badge" hidden></span>
-                  </div>
-                  <div id="slot-a-title" class="slot-title mono">No run pinned</div>
-                  <div id="slot-a-metrics" class="slot-metrics mono">Run a benchmark or click Pin A below.</div>
-                </div>
-
-                <div class="slot-card slot-delta">
-                  <div class="slot-header">
-                    <span class="slot-tag slot-tag-delta">B vs A DELTA</span>
-                  </div>
-                  <div id="delta-headline" class="slot-title mono">--</div>
-                  <div id="delta-metrics" class="slot-metrics mono">Pin two completed runs to compute speedup &amp; tail latency ratios.</div>
-                </div>
-
-                <div class="slot-card slot-b">
-                  <div class="slot-header">
-                    <span class="slot-tag slot-tag-b">SLOT B (CANDIDATE)</span>
-                    <span id="slot-b-badge" class="term-badge" hidden></span>
-                  </div>
-                  <div id="slot-b-title" class="slot-title mono">No run pinned</div>
-                  <div id="slot-b-metrics" class="slot-metrics mono">Run a second mode or click Pin B below.</div>
-                </div>
-              </div>
-
-              <canvas id="canvas-ab-compare" class="stage-canvas stage-canvas-ab" width="640" height="190" aria-label="Side-by-side latency comparison bar chart"></canvas>
-            </section>
-
-            <!-- Completed Run History Table -->
-            <section class="history-card" aria-label="Recent Completed Runs">
-              <div class="card-header-row">
-                <h2 class="card-title">Completed Runs (Last 20)</h2>
-                <span class="mono muted">Click Pin A / Pin B to compare any two runs</span>
-              </div>
-              <div class="table-wrap">
-                <table class="data-table mono">
-                  <thead>
-                    <tr>
-                      <th>Job</th>
-                      <th>Mode</th>
-                      <th>Status</th>
-                      <th>Elapsed</th>
-                      <th>Ops/sec</th>
-                      <th>p50</th>
-                      <th>p95</th>
-                      <th>p99</th>
-                      <th>p99.9</th>
-                      <th>Alloc &Delta;</th>
-                      <th>Compare</th>
-                    </tr>
-                  </thead>
-                  <tbody id="run-history-body">
-                    <tr>
-                      <td colspan="11" class="muted empty-cell">No completed runs recorded in this session yet.</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </section>
-          </section>
-
-          <!-- TAB /arlog: AI TOOLING & PACKAGED BUNDLE -->
-          <section id="panel-arlog" class="stage-panel" hidden aria-label="arlog AI Tooling and Packaged Bundle">
-            <div class="portfolio-hero arlog-hero">
-              <div class="hero-top-row">
-                <span class="availability-pill mono">
-                  <span class="pulse-dot" aria-hidden="true"></span>
-                  <span>AI TOOLING &amp; VERIFIED BUNDLE • /arlog</span>
-                </span>
-                <span id="arlog-manifest-meta" class="hero-meta mono">arlog v1.1.2 • 6 global skills • SHA-256 verified</span>
-              </div>
-
-              <h1 class="hero-name">arlog v1.1 + Global Agent Skill Set</h1>
-              <p class="hero-tagline">
-                Local-first BLAKE3 hash-chained execution ledger, deny-by-default OS proof verifier, and 6-skill spec-driven engineering workflow.
-              </p>
-              <p class="hero-lead">
-                Download the verified single-binary bundle directly from this Mission Control node—zero external CDN dependencies, strict SHA-256 checksums, and daemonless stdio MCP v1.0 integration.
-              </p>
-
-              <div class="install-box">
-                <div class="install-box-head">
-                  <span class="mono muted">ONE-LINE VERIFIED INSTALL (SHA-256 CHECKED BEFORE UNPACK)</span>
-                  <button id="btn-copy-arlog-install" type="button" class="btn btn-xs">Copy Command</button>
-                </div>
-                <pre id="arlog-install-cmd" class="cmd-block mono">curl -fsSL /downloads/install.sh | bash</pre>
-              </div>
-
-              <div class="hero-actions">
-                <button id="btn-arlog-open-docs" type="button" class="btn btn-primary">
-                  Open /docs/arlog CLI &amp; MCP Docs &rarr;
-                </button>
-                <button id="btn-arlog-open-skills-docs" type="button" class="btn btn-link">
-                  Skill Workflow Playbook &rarr;
-                </button>
-                <a href="/downloads/SHA256SUMS" target="_blank" rel="noopener noreferrer" class="btn btn-link mono">
-                  SHA256SUMS &#8599;
-                </a>
-                <a href="/downloads/manifest.json" target="_blank" rel="noopener noreferrer" class="btn btn-link mono">
-                  manifest.json &#8599;
-                </a>
-              </div>
-            </div>
-
-            <section class="section-block" aria-label="Packaged Downloadable Bundles">
-              <div class="section-heading-row">
-                <h2 class="section-heading">Packaged Bundles &amp; Cryptographic Digests</h2>
-                <span class="mono muted">01_DOWNLOADS</span>
-              </div>
-              <div id="arlog-artifacts-grid" class="bento-grid"></div>
-            </section>
-
-            <section class="section-block" aria-label="arlog Authority Tiers and Proof Sandbox">
-              <div class="section-heading-row">
-                <h2 class="section-heading">Trust Boundaries — Tier-1 Agent vs. Tier-2 Human Authority</h2>
-                <span class="mono muted">02_TRUST_MODEL</span>
-              </div>
-              <div id="arlog-tiers-grid" class="guardrail-grid tiers-grid"></div>
-            </section>
-
-            <section class="section-block" aria-label="Included Global Agent Skill Set">
-              <div class="section-heading-row">
-                <h2 class="section-heading">Included Global Agent Skill Set (6 Skills)</h2>
-                <span class="mono muted">03_GLOBAL_SKILLS</span>
-              </div>
-              <div id="arlog-skills-grid" class="bento-grid"></div>
-            </section>
-
-            <section class="section-block" aria-label="Quick Start Commands">
-              <div class="section-heading-row">
-                <h2 class="section-heading">Workspace Quick-Start Workflow</h2>
-                <span class="mono muted">04_QUICKSTART</span>
-              </div>
-              <div id="arlog-quickstart-list" class="quickstart-grid"></div>
-            </section>
-          </section>
-
-          <!-- TAB /docs: TOOLING & ARCHITECTURE DOCS HUB -->
-          <section id="panel-docs" class="stage-panel" hidden aria-label="Tooling and Mission Control Documentation">
-            <div class="portfolio-hero docs-hero">
-              <div class="hero-top-row">
-                <span class="availability-pill mono">
-                  <span class="pulse-dot" aria-hidden="true"></span>
-                  <span>REFERENCE DOCUMENTATION HUB • /docs</span>
-                </span>
-                <span class="hero-meta mono">ZERO RUNTIME DEPS • STRICT CSP • DEEP-LINKABLE ROUTES</span>
-              </div>
-
-              <h1 class="hero-name">Tooling &amp; Architecture Documentation</h1>
-              <p class="hero-tagline">
-                Complete operator reference for arlog v1.1 (CLI + 8 MCP tools), the 6-skill global agent workflow, and Rust Systems Mission Control operations.
-              </p>
-
-              <div class="docs-toolbar">
-                <div id="docs-section-tabs" class="docs-tabs" role="tablist" aria-label="Documentation Sections"></div>
-                <div class="docs-search-row">
-                  <label class="docs-search-wrap" for="docs-search-input">
-                    <span class="mono muted">FILTER</span>
-                    <input
-                      id="docs-search-input"
-                      type="search"
-                      class="input mono docs-search-input"
-                      maxlength="128"
-                      placeholder="Filter commands, MCP tools, skills, CSP, cgroups..."
-                      autocomplete="off"
-                    />
-                  </label>
-                  <button id="btn-docs-clear-search" type="button" class="btn btn-xs" hidden>Clear</button>
-                  <button id="btn-docs-open-arlog" type="button" class="btn btn-primary btn-xs">Download /arlog Bundle &rarr;</button>
-                </div>
-                <div class="docs-meta-row">
-                  <p id="docs-section-desc" class="docs-section-desc"></p>
-                  <span id="docs-match-meta" class="mono muted"></span>
-                </div>
-              </div>
-            </div>
-
-            <div id="docs-entries-list" class="docs-entries-list"></div>
-          </section>
-        </main>
-      </div>
-
-      <!-- ZONE 4: BOTTOM — COLLAPSIBLE LIVE TRACE DRAWER -->
-      <section id="trace-drawer" class="trace-drawer" aria-label="Live Structured Trace Drawer">
-        <div class="trace-header">
-          <div class="trace-header-left">
-            <button id="btn-toggle-drawer" type="button" class="btn btn-xs" aria-expanded="true">
-              &#9662; Live Trace
-            </button>
-            <span id="trace-count" class="mono muted">0 / 200</span>
-            <span id="trace-paused-badge" class="term-badge term-warn" hidden>PAUSED</span>
-          </div>
-
-          <div class="trace-controls">
-            <div class="filter-group" role="group" aria-label="Trace Level Filter">
-              <button type="button" class="btn btn-xs filter-btn filter-active" data-trace-filter="all">ALL</button>
-              <button type="button" class="btn btn-xs filter-btn" data-trace-filter="info">INFO</button>
-              <button type="button" class="btn btn-xs filter-btn" data-trace-filter="warn">WARN</button>
-              <button type="button" class="btn btn-xs filter-btn" data-trace-filter="error">ERROR</button>
-            </div>
-            <button id="btn-trace-pause" type="button" class="btn btn-xs">Pause</button>
-            <button id="btn-trace-clear" type="button" class="btn btn-xs">Clear</button>
-          </div>
-        </div>
-
-        <div id="trace-body" class="trace-body mono" role="log" aria-live="off">
-          <div class="trace-empty">Waiting for server TraceEvent frames...</div>
         </div>
       </section>
+
+      <!-- MAIN LAB STAGE -->
+      <main id="stage-main" class="lab-main" tabindex="-1">
+        <!-- SINGLE-ROW MODULE STRIP (Lab modules only — no /arlog or /docs) -->
+        <div class="module-strip-wrap">
+          <div class="module-strip" role="tablist" aria-label="Systems Lab Modules">
+            <button
+              id="mod-load-arena"
+              type="button"
+              role="tab"
+              class="module-tab"
+              aria-selected="true"
+            >
+              <span class="module-code mono">01</span>
+              <span class="module-name">Load Arena</span>
+              <span class="module-pill module-pill-live mono">LIVE</span>
+            </button>
+
+            <button type="button" role="tab" class="module-tab module-tab-locked" aria-selected="false" disabled>
+              <span class="module-code mono">02</span>
+              <span class="module-name">Sympathy Lab</span>
+              <span class="module-pill mono">P2</span>
+            </button>
+
+            <button type="button" role="tab" class="module-tab module-tab-locked" aria-selected="false" disabled>
+              <span class="module-code mono">03</span>
+              <span class="module-name">Binary WAL</span>
+              <span class="module-pill mono">P2</span>
+            </button>
+
+            <button type="button" role="tab" class="module-tab module-tab-locked" aria-selected="false" disabled>
+              <span class="module-code mono">04</span>
+              <span class="module-name">Raft Chaos</span>
+              <span class="module-pill mono">P3</span>
+            </button>
+          </div>
+
+          <div class="module-meta mono">
+            <span id="nav-seq-meta">seq: -- · gaps: 0</span>
+            <a class="meta-link" href="/tools/mission-control">Lab Architecture &#8599;</a>
+          </div>
+        </div>
+
+        <div id="global-notice" class="notice-bar" hidden role="status" aria-live="polite"></div>
+
+        <!-- MODULE 01: INTERACTIVE LOAD ARENA -->
+        <section id="panel-load-arena" class="arena-stack" role="tabpanel" aria-labelledby="mod-load-arena">
+          <!-- Multiplayer Queue & Spectator Status Bar -->
+          <div id="queue-banner" class="queue-banner queue-idle">
+            <div class="queue-banner-text">
+              <div id="queue-headline" class="queue-headline">Load Arena Idle — Slot Open</div>
+              <div id="queue-detail" class="queue-detail mono">Connecting to Control Plane...</div>
+            </div>
+            <div class="queue-banner-actions">
+              <button id="btn-cancel-job" type="button" class="btn btn-danger btn-sm" hidden>
+                Cancel Queued Job
+              </button>
+            </div>
+          </div>
+
+          <!-- Top 2-Column Benchmark Deck -->
+          <div class="arena-top-grid">
+            <!-- Run Configuration Card -->
+            <form id="load-job-form" class="lab-card control-card" novalidate>
+              <div class="card-header-row">
+                <div>
+                  <div class="card-kicker mono">CONTENTION &amp; ZERO-COPY KERNELS</div>
+                  <h1 class="card-title">Benchmark Parameters</h1>
+                </div>
+                <span class="rate-chip mono">1 job / IP / 5s</span>
+              </div>
+
+              <label class="field">
+                <span class="field-label mono">BENCHMARK MODE</span>
+                <select id="input-mode" name="mode" class="input mono">
+                  <optgroup label="Contention Showdown">
+                    <option value="contention_mutex">Contention — std::sync::Mutex</option>
+                    <option value="contention_rw_lock">Contention — std::sync::RwLock</option>
+                    <option value="contention_lock_free">Contention — Lock-Free Sharded Atomic</option>
+                  </optgroup>
+                  <optgroup label="Serialization Showdown">
+                    <option value="serialization_json">Serialization — serde_json (allocating)</option>
+                    <option value="serialization_rkyv">Serialization — rkyv (zero-copy bytecheck)</option>
+                  </optgroup>
+                </select>
+              </label>
+
+              <div class="field-row">
+                <label class="field">
+                  <span class="field-label mono">CONCURRENCY (1..64)</span>
+                  <input
+                    id="input-concurrency"
+                    name="concurrency"
+                    type="number"
+                    min="1"
+                    max="64"
+                    step="1"
+                    value="16"
+                    class="input mono"
+                    required
+                  />
+                </label>
+
+                <label class="field">
+                  <span class="field-label mono">DURATION ms (250..5000)</span>
+                  <input
+                    id="input-duration"
+                    name="duration_ms"
+                    type="number"
+                    min="250"
+                    max="5000"
+                    step="250"
+                    value="2500"
+                    class="input mono"
+                    required
+                  />
+                </label>
+
+                <label class="field">
+                  <span class="field-label mono">PAYLOAD B (64..4096)</span>
+                  <input
+                    id="input-payload"
+                    name="payload_bytes"
+                    type="number"
+                    min="64"
+                    max="4096"
+                    step="64"
+                    value="512"
+                    class="input mono"
+                    required
+                  />
+                </label>
+              </div>
+
+              <div class="preset-block">
+                <span class="field-label mono">QUICK PRESETS</span>
+                <div class="preset-row">
+                  <button type="button" class="btn btn-secondary btn-xs" data-preset="mutex">Mutex Heavy</button>
+                  <button type="button" class="btn btn-secondary btn-xs" data-preset="lockfree">Lock-Free Heavy</button>
+                  <button type="button" class="btn btn-secondary btn-xs" data-preset="json">JSON 2 KiB</button>
+                  <button type="button" class="btn btn-secondary btn-xs" data-preset="rkyv">rkyv 2 KiB</button>
+                </div>
+              </div>
+
+              <div id="form-error" class="form-error" hidden role="alert"></div>
+
+              <div class="form-actions">
+                <button id="btn-submit-job" type="submit" class="btn btn-primary btn-run">
+                  Run Load Benchmark &rarr;
+                </button>
+              </div>
+            </form>
+
+            <!-- Live Tail Latency Stream Card -->
+            <section class="lab-card chart-card" aria-label="Live Tail Latency Stream">
+              <div class="card-header-row">
+                <div>
+                  <div class="card-kicker mono">HDR HISTOGRAM · MICROSECONDS</div>
+                  <h2 id="live-chart-title" class="card-title">Live Tail Latency Stream</h2>
+                </div>
+                <div class="legend-row mono">
+                  <span class="legend-item legend-p50">p50</span>
+                  <span class="legend-item legend-p95">p95</span>
+                  <span class="legend-item legend-p99">p99</span>
+                  <span class="legend-item legend-p999">p99.9</span>
+                </div>
+              </div>
+
+              <div class="live-kpis mono">
+                <div class="kpi-box">
+                  <span class="kpi-label">OPS / SEC</span>
+                  <span id="live-ops-sec" class="kpi-val">--</span>
+                </div>
+                <div class="kpi-box">
+                  <span class="kpi-label">TOTAL OPS</span>
+                  <span id="live-total-ops" class="kpi-val">--</span>
+                </div>
+                <div class="kpi-box">
+                  <span class="kpi-label">p50</span>
+                  <span id="live-p50" class="kpi-val val-p50">--</span>
+                </div>
+                <div class="kpi-box">
+                  <span class="kpi-label">p95</span>
+                  <span id="live-p95" class="kpi-val val-p95">--</span>
+                </div>
+                <div class="kpi-box">
+                  <span class="kpi-label">p99</span>
+                  <span id="live-p99" class="kpi-val val-p99">--</span>
+                </div>
+                <div class="kpi-box">
+                  <span class="kpi-label">p99.9</span>
+                  <span id="live-p999" class="kpi-val val-p999">--</span>
+                </div>
+                <div class="kpi-box">
+                  <span class="kpi-label">MAX</span>
+                  <span id="live-max" class="kpi-val">--</span>
+                </div>
+              </div>
+
+              <canvas
+                id="canvas-latency-trend"
+                class="stage-canvas"
+                width="640"
+                height="220"
+                aria-label="Live percentile latency chart"
+              ></canvas>
+            </section>
+          </div>
+
+          <!-- Side-by-Side A/B Comparison Deck -->
+          <section class="lab-card compare-card" aria-label="Side-by-Side A/B Comparison">
+            <div class="card-header-row">
+              <div>
+                <div class="card-kicker mono">CONTROLLED COMPARISON</div>
+                <h2 class="card-title">Side-by-Side A/B Comparison</h2>
+              </div>
+              <div class="compare-actions">
+                <button id="btn-clear-a" type="button" class="btn btn-ghost btn-xs">Clear A</button>
+                <button id="btn-clear-b" type="button" class="btn btn-ghost btn-xs">Clear B</button>
+              </div>
+            </div>
+
+            <div class="compare-grid">
+              <div class="slot-card slot-a">
+                <div class="slot-header">
+                  <span class="slot-tag slot-tag-a mono">SLOT A · BASELINE</span>
+                  <span id="slot-a-badge" class="term-badge term-ok mono">VPS BASELINE</span>
+                </div>
+                <div id="slot-a-title" class="slot-title mono">Baseline · Mutex · 16 threads · 512 B</div>
+                <div id="slot-a-metrics" class="slot-metrics mono">
+                  142,800 ops/s · p50 84 µs · p95 310 µs · p99 680 µs · p99.9 1.42 ms · alloc 0 B
+                </div>
+              </div>
+
+              <div class="slot-card slot-delta">
+                <div class="slot-header">
+                  <span class="slot-tag slot-tag-delta mono">B vs A DELTA</span>
+                </div>
+                <div id="delta-headline" class="slot-title mono">Ready to compare</div>
+                <div id="delta-metrics" class="slot-metrics mono">
+                  Run a candidate benchmark above to compare speedup &amp; tail latency against Slot A.
+                </div>
+              </div>
+
+              <div class="slot-card slot-b">
+                <div class="slot-header">
+                  <span class="slot-tag slot-tag-b mono">SLOT B · CANDIDATE</span>
+                  <span id="slot-b-badge" class="term-badge mono" hidden></span>
+                </div>
+                <div id="slot-b-title" class="slot-title mono">No candidate pinned yet</div>
+                <div id="slot-b-metrics" class="slot-metrics mono">
+                  Your next completed run auto-pins to Slot B (or click Pin B below).
+                </div>
+              </div>
+            </div>
+
+            <canvas
+              id="canvas-ab-compare"
+              class="stage-canvas stage-canvas-ab"
+              width="640"
+              height="190"
+              aria-label="Side-by-side latency comparison bar chart"
+            ></canvas>
+          </section>
+
+          <!-- Completed Run History Table -->
+          <section class="lab-card history-card" aria-label="Recent Completed Runs">
+            <div class="card-header-row">
+              <div>
+                <div class="card-kicker mono">SESSION TELEMETRY LOG</div>
+                <h2 id="history-table-title" class="card-title">Completed Runs (Last 20)</h2>
+              </div>
+              <span class="mono muted history-hint">Pin any two runs to Slot A / Slot B</span>
+            </div>
+            <div
+              class="table-wrap"
+              tabindex="0"
+              role="region"
+              aria-labelledby="history-table-title"
+            >
+              <table class="data-table mono">
+                <thead>
+                  <tr>
+                    <th scope="col">Job</th>
+                    <th scope="col">Mode</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Elapsed</th>
+                    <th scope="col">Ops/sec</th>
+                    <th scope="col">p50</th>
+                    <th scope="col">p95</th>
+                    <th scope="col">p99</th>
+                    <th scope="col">p99.9</th>
+                    <th scope="col">Alloc &Delta;</th>
+                    <th scope="col">Compare</th>
+                  </tr>
+                </thead>
+                <tbody id="run-history-body">
+                  <tr>
+                    <td colspan="11" class="muted empty-cell">
+                      No live runs recorded in this session yet — submit a benchmark above.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- Collapsible Live Structured Trace Drawer -->
+          <section id="trace-drawer" class="lab-card trace-drawer" aria-label="Live Structured Trace Drawer">
+            <div class="trace-header">
+              <div class="trace-header-left">
+                <button id="btn-toggle-drawer" type="button" class="btn btn-secondary btn-xs" aria-expanded="true">
+                  &#9662; Live Trace
+                </button>
+                <span id="trace-count" class="mono muted">0 / 200</span>
+                <span id="trace-paused-badge" class="term-badge term-warn mono" hidden>PAUSED</span>
+              </div>
+
+              <div class="trace-controls">
+                <div class="filter-group" role="group" aria-label="Trace Level Filter">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs filter-btn filter-active"
+                    data-trace-filter="all"
+                    aria-pressed="true"
+                  >
+                    ALL
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-xs filter-btn" data-trace-filter="info" aria-pressed="false">
+                    INFO
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-xs filter-btn" data-trace-filter="warn" aria-pressed="false">
+                    WARN
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-xs filter-btn" data-trace-filter="error" aria-pressed="false">
+                    ERROR
+                  </button>
+                </div>
+                <button id="btn-trace-pause" type="button" class="btn btn-ghost btn-xs" aria-pressed="false">Pause</button>
+                <button id="btn-trace-clear" type="button" class="btn btn-ghost btn-xs">Clear</button>
+              </div>
+            </div>
+
+            <div id="trace-body" class="trace-body mono" role="log" aria-live="off">
+              <div class="trace-empty">Waiting for server TraceEvent frames...</div>
+            </div>
+          </section>
+        </section>
+      </main>
+
+      <footer class="site-footer">
+        <div class="site-footer-inner">
+          <div class="footer-left">
+            <span class="footer-brand">Korn-aphichit Ngaopan (@izenberk)</span>
+            <span class="footer-sep" aria-hidden="true">·</span>
+            <span class="mono footer-meta">Isolated Dual-Runtime Systems Lab</span>
+          </div>
+          <div class="footer-links mono">
+            <a href="/">Home</a>
+            <a href="/articles">Articles</a>
+            <a href="/tools">Tools</a>
+            <a href="/about">About</a>
+            <a href="https://github.com/izenberk/web-rust" target="_blank" rel="noopener noreferrer">GitHub</a>
+          </div>
+        </div>
+      </footer>
     </div>
 
     <script type="module" src="/src/main.ts"></script>

@@ -32,8 +32,8 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
   });
 
   it("maps active tabs and docs sections back to canonical pathnames", () => {
-    expect(routeToPathname("overview", "arlog")).toBe("/");
-    expect(routeToPathname("load_arena", "arlog")).toBe("/");
+    expect(routeToPathname("overview", "arlog")).toBe("/lab");
+    expect(routeToPathname("load_arena", "arlog")).toBe("/lab");
     expect(routeToPathname("arlog", "arlog")).toBe("/arlog");
     expect(routeToPathname("docs", "arlog")).toBe("/docs/arlog");
     expect(routeToPathname("docs", "skills")).toBe("/docs/skills");

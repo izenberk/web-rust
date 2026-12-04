@@ -24,28 +24,23 @@ import {
   computeAbComparison,
   deriveQueueBanner,
   resolveAbRuns,
-  type ActiveTab,
-  type DocsSection,
   type LoadRunEntry,
   type MissionControlState,
   type StoreEvent,
   type TraceFilterLevel,
 } from "../state/store";
-import { isCompactViewport } from "./responsive";
 
 export interface ViewActions {
   readonly dispatch: (event: StoreEvent) => void;
   readonly submitJob: (req: LoadJobRequest) => void;
   readonly cancelJob: (jobId: number) => void;
   readonly reconnect: () => void;
-  readonly onArlogVisible?: () => void;
-  readonly onDocsSectionRender?: (section: DocsSection) => void;
 }
 
 function requireEl<T extends HTMLElement>(id: string): T {
   const el = document.getElementById(id);
   if (!el) {
-    throw new Error(`Missing required Mission Control DOM element: #${id}`);
+    throw new Error(`Missing required Systems Lab DOM element: #${id}`);
   }
   return el as T;
 }
@@ -56,16 +51,17 @@ function terminationBadgeMeta(reason: LoadRunSummary["terminated_reason"]): {
 } {
   switch (reason) {
     case "completed":
-      return { label: "OK", cls: "term-badge term-ok" };
+      return { label: "OK", cls: "term-badge term-ok mono" };
     case "timeout_clamped":
-      return { label: "TIMEOUT-CLAMPED", cls: "term-badge term-warn" };
+      return { label: "TIMEOUT-CLAMPED", cls: "term-badge term-warn mono" };
     case "cancelled":
-      return { label: "CANCELLED", cls: "term-badge term-err" };
+      return { label: "CANCELLED", cls: "term-badge term-err mono" };
   }
 }
 
 /**
- * 4-zone Mission Control DOM & Canvas view with rAF coalescing and strict textContent rendering.
+ * Redesigned Systems Lab DOM & HiDPI Canvas view (isolated strictly to `/lab`).
+ * Zero `/arlog`, `/docs`, or old overview duplication.
  */
 export class MissionControlView {
   private readonly actions: ViewActions;
@@ -85,23 +81,9 @@ export class MissionControlView {
   private readonly canvasHudAlloc = requireEl<HTMLCanvasElement>("canvas-hud-alloc");
   private readonly btnReconnect = requireEl<HTMLButtonElement>("btn-reconnect");
 
-  // Navigation & panels
-  private readonly btnNavToggle = requireEl<HTMLButtonElement>("btn-nav-toggle");
-  private readonly btnNavClose = requireEl<HTMLButtonElement>("btn-nav-close");
-  private readonly navBackdrop = requireEl<HTMLElement>("nav-backdrop");
-  private readonly navRail = requireEl<HTMLElement>("nav-rail");
-  private readonly mobileTabBar = requireEl<HTMLElement>("mobile-tab-bar");
+  // Stage & sequence metadata
   private readonly stageMain = requireEl<HTMLElement>("stage-main");
-  private readonly navOverview = requireEl<HTMLButtonElement>("nav-overview");
-  private readonly navLoadArena = requireEl<HTMLButtonElement>("nav-load-arena");
-  private readonly navArlog = requireEl<HTMLButtonElement>("nav-arlog");
-  private readonly navDocs = requireEl<HTMLButtonElement>("nav-docs");
   private readonly navSeqMeta = requireEl<HTMLElement>("nav-seq-meta");
-  private readonly panelOverview = requireEl<HTMLElement>("panel-overview");
-  private readonly panelLoadArena = requireEl<HTMLElement>("panel-load-arena");
-  private readonly panelArlog = requireEl<HTMLElement>("panel-arlog");
-  private readonly panelDocs = requireEl<HTMLElement>("panel-docs");
-  private readonly btnLaunchArena = requireEl<HTMLButtonElement>("btn-launch-arena");
   private readonly globalNotice = requireEl<HTMLElement>("global-notice");
 
   // Queue & form
@@ -143,6 +125,7 @@ export class MissionControlView {
   private readonly runHistoryBody = requireEl<HTMLTableSectionElement>("run-history-body");
 
   // Trace drawer
+  private readonly traceDrawer = requireEl<HTMLElement>("trace-drawer");
   private readonly btnToggleDrawer = requireEl<HTMLButtonElement>("btn-toggle-drawer");
   private readonly traceCount = requireEl<HTMLElement>("trace-count");
   private readonly tracePausedBadge = requireEl<HTMLElement>("trace-paused-badge");
@@ -152,7 +135,6 @@ export class MissionControlView {
 
   private lastRenderedRunHistoryKey = "";
   private lastRenderedTraceKey = "";
-  private lastNavDrawerOpen = false;
   private resizeObserver: ResizeObserver | null = null;
 
   constructor(actions: ViewActions) {
@@ -163,6 +145,17 @@ export class MissionControlView {
   dispose(): void {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
+  }
+
+  /**
+   * Pre-fills the Load Arena control inputs from a validated URL preset deep-link.
+   */
+  public applyPreset(req: LoadJobRequest): void {
+    this.inputMode.value = req.mode;
+    this.inputConcurrency.value = String(req.concurrency);
+    this.inputDuration.value = String(req.duration_ms);
+    this.inputPayload.value = String(req.payload_bytes);
+    this.formError.hidden = true;
   }
 
   scheduleRender(state: MissionControlState): void {
@@ -180,49 +173,7 @@ export class MissionControlView {
   }
 
   private bindEvents(): void {
-    const selectTab = (tab: ActiveTab) => {
-      this.actions.dispatch({ type: "select_tab", tab });
-    };
-
-    this.navOverview.addEventListener("click", () => selectTab("overview"));
-    this.navLoadArena.addEventListener("click", () => selectTab("load_arena"));
-    this.navArlog.addEventListener("click", () => selectTab("arlog"));
-    this.navDocs.addEventListener("click", () => selectTab("docs"));
-    this.btnLaunchArena.addEventListener("click", () => selectTab("load_arena"));
     this.btnReconnect.addEventListener("click", () => this.actions.reconnect());
-
-    this.btnNavToggle.addEventListener("click", () => {
-      this.actions.dispatch({ type: "toggle_nav_drawer" });
-    });
-
-    const closeNavDrawer = (restoreFocus: boolean): void => {
-      if (this.latestState?.navDrawerOpen) {
-        this.actions.dispatch({ type: "set_nav_drawer", open: false });
-        if (restoreFocus) {
-          this.btnNavToggle.focus();
-        }
-      }
-    };
-
-    this.btnNavClose.addEventListener("click", () => closeNavDrawer(true));
-    this.navBackdrop.addEventListener("click", () => closeNavDrawer(true));
-
-    document.addEventListener("keydown", (ev) => {
-      if (ev.key === "Escape" && this.latestState?.navDrawerOpen) {
-        ev.preventDefault();
-        closeNavDrawer(true);
-      }
-    });
-
-    const mobileTabButtons = this.mobileTabBar.querySelectorAll<HTMLButtonElement>("[data-mobile-tab]");
-    for (const btn of mobileTabButtons) {
-      btn.addEventListener("click", () => {
-        const tab = btn.dataset.mobileTab as ActiveTab | undefined;
-        if (tab === "overview" || tab === "load_arena" || tab === "arlog" || tab === "docs") {
-          selectTab(tab);
-        }
-      });
-    }
 
     this.btnCancelJob.addEventListener("click", () => {
       const q = this.latestState?.queueStatus;
@@ -250,7 +201,23 @@ export class MissionControlView {
     });
 
     const presetButtons = document.querySelectorAll<HTMLButtonElement>("[data-preset]");
+    const clearPresetActive = (): void => {
+      for (const b of presetButtons) {
+        b.classList.remove("btn-preset-active");
+        b.setAttribute("aria-pressed", "false");
+      }
+    };
+    for (const field of [
+      this.inputMode,
+      this.inputConcurrency,
+      this.inputDuration,
+      this.inputPayload,
+    ]) {
+      field.addEventListener("input", clearPresetActive);
+    }
+
     for (const btn of presetButtons) {
+      btn.setAttribute("aria-pressed", "false");
       btn.addEventListener("click", () => {
         const preset = btn.dataset.preset;
         if (preset === "mutex") {
@@ -274,6 +241,9 @@ export class MissionControlView {
           this.inputDuration.value = "2500";
           this.inputPayload.value = "2048";
         }
+        clearPresetActive();
+        btn.classList.add("btn-preset-active");
+        btn.setAttribute("aria-pressed", "true");
         this.formError.hidden = true;
       });
     }
@@ -304,10 +274,6 @@ export class MissionControlView {
     }
 
     const handleViewportResize = (): void => {
-      if (this.latestState?.navDrawerOpen && !isCompactViewport(window.innerWidth)) {
-        this.actions.dispatch({ type: "set_nav_drawer", open: false });
-        return;
-      }
       if (this.latestState) {
         this.scheduleRender(this.latestState);
       }
@@ -328,11 +294,8 @@ export class MissionControlView {
 
   private renderNow(state: MissionControlState): void {
     this.renderHud(state);
-    this.renderNavAndPanels(state);
     this.renderNotice(state);
-    if (state.activeTab === "load_arena") {
-      this.renderLoadArena(state);
-    }
+    this.renderLoadArena(state);
     this.renderTraceDrawer(state);
   }
 
@@ -351,18 +314,18 @@ export class MissionControlView {
     switch (state.connection.status) {
       case "connected":
         this.hudConnBadge.textContent = "LIVE";
-        this.hudConnBadge.className = "conn-badge conn-connected";
+        this.hudConnBadge.className = "conn-badge conn-connected mono";
         break;
       case "connecting":
         this.hudConnBadge.textContent =
           state.connection.attempt > 0
             ? `CONNECTING (#${state.connection.attempt})`
             : "CONNECTING";
-        this.hudConnBadge.className = "conn-badge conn-connecting";
+        this.hudConnBadge.className = "conn-badge conn-connecting mono";
         break;
       case "disconnected":
         this.hudConnBadge.textContent = `RETRY ${(state.connection.retryInMs / 1000).toFixed(1)}s`;
-        this.hudConnBadge.className = "conn-badge conn-disconnected";
+        this.hudConnBadge.className = "conn-badge conn-disconnected mono";
         break;
     }
 
@@ -370,71 +333,17 @@ export class MissionControlView {
     drawSparkline(
       this.canvasHudHeap,
       hist.map((s) => s.heap_in_use_bytes),
-      "#34d399",
-      "rgba(52, 211, 153, 0.14)",
+      "#10b981",
+      "rgba(16, 185, 129, 0.16)",
     );
     drawSparkline(
       this.canvasHudAlloc,
       hist.map((s) => s.alloc_ops_per_sec),
-      "#38bdf8",
-      "rgba(56, 189, 248, 0.14)",
+      "#f97316",
+      "rgba(249, 115, 22, 0.16)",
     );
 
-    this.navSeqMeta.textContent = `seq: ${state.lastSeq ?? "--"} • gaps: ${state.seqGapCount}`;
-  }
-
-  private renderNavAndPanels(state: MissionControlState): void {
-    const isOverview = state.activeTab === "overview";
-    const isLoadArena = state.activeTab === "load_arena";
-    const isArlog = state.activeTab === "arlog";
-    const isDocs = state.activeTab === "docs";
-
-    this.panelOverview.hidden = !isOverview;
-    this.panelLoadArena.hidden = !isLoadArena;
-    this.panelArlog.hidden = !isArlog;
-    this.panelDocs.hidden = !isDocs;
-
-    this.navOverview.classList.toggle("nav-item-active", isOverview);
-    this.navLoadArena.classList.toggle("nav-item-active", isLoadArena);
-    this.navArlog.classList.toggle("nav-item-active", isArlog);
-    this.navDocs.classList.toggle("nav-item-active", isDocs);
-
-    this.setCurrentAttr(this.navOverview, isOverview);
-    this.setCurrentAttr(this.navLoadArena, isLoadArena);
-    this.setCurrentAttr(this.navArlog, isArlog);
-    this.setCurrentAttr(this.navDocs, isDocs);
-
-    const mobileTabButtons = this.mobileTabBar.querySelectorAll<HTMLButtonElement>("[data-mobile-tab]");
-    for (const btn of mobileTabButtons) {
-      const active = btn.dataset.mobileTab === state.activeTab;
-      btn.classList.toggle("mobile-tab-active", active);
-      this.setCurrentAttr(btn, active);
-    }
-
-    const drawerOpen = state.navDrawerOpen;
-    this.navRail.classList.toggle("nav-rail-open", drawerOpen);
-    this.navBackdrop.hidden = !drawerOpen;
-    this.btnNavToggle.setAttribute("aria-expanded", String(drawerOpen));
-    document.body.classList.toggle("nav-drawer-open", drawerOpen);
-    if (drawerOpen && !this.lastNavDrawerOpen) {
-      this.btnNavClose.focus();
-    }
-    this.lastNavDrawerOpen = drawerOpen;
-
-    if (isArlog) {
-      this.actions.onArlogVisible?.();
-    }
-    if (isDocs) {
-      this.actions.onDocsSectionRender?.(state.docsSection);
-    }
-  }
-
-  private setCurrentAttr(el: HTMLElement, isCurrent: boolean): void {
-    if (isCurrent) {
-      el.setAttribute("aria-current", "page");
-    } else {
-      el.removeAttribute("aria-current");
-    }
+    this.navSeqMeta.textContent = `seq: ${state.lastSeq ?? "--"} · gaps: ${state.seqGapCount}`;
   }
 
   private renderNotice(state: MissionControlState): void {
@@ -461,13 +370,23 @@ export class MissionControlView {
       state.queueStatus.your_position > 0;
     this.btnCancelJob.hidden = !canCancel;
 
-    this.btnSubmitJob.disabled = state.connection.status !== "connected";
+    const alreadyHasJob = state.queueStatus !== null && state.queueStatus.your_job_id !== null;
+    this.btnSubmitJob.disabled = state.connection.status !== "connected" || alreadyHasJob;
+    if (state.connection.status !== "connected") {
+      this.btnSubmitJob.textContent = "Connecting to Lab...";
+    } else if (alreadyHasJob) {
+      this.btnSubmitJob.textContent =
+        state.queueStatus?.your_position && state.queueStatus.your_position > 0
+          ? `Queued (#${state.queueStatus.your_position})...`
+          : "Benchmark Running...";
+    } else {
+      this.btnSubmitJob.textContent = "Run Load Benchmark \u2192";
+    }
 
-    // Live latency metrics + chart
     const ticks = state.progressHistory.toArray();
-    const latestTick = ticks[ticks.length - 1];
+    const latestTick = ticks.length > 0 ? ticks[ticks.length - 1] : null;
     if (latestTick) {
-      this.liveChartTitle.textContent = `Live Stream — Job #${latestTick.job_id} (${formatModeShort(latestTick.mode)}) • ${(latestTick.elapsed_ms / 1000).toFixed(1)}s`;
+      this.liveChartTitle.textContent = `Live Tail Latency · Job #${latestTick.job_id} (${formatModeShort(latestTick.mode)})`;
       this.liveOpsSec.textContent = formatOpsPerSec(latestTick.ops_per_sec);
       this.liveTotalOps.textContent = formatCount(latestTick.total_ops);
       this.liveP50.textContent = formatLatencyUs(latestTick.latency.p50_us);
@@ -485,97 +404,100 @@ export class MissionControlView {
       this.liveP999.textContent = "--";
       this.liveMax.textContent = "--";
     }
+
     drawLatencyTrend(this.canvasLatencyTrend, ticks);
 
-    // A/B slots + delta
     const { slotA, slotB } = resolveAbRuns(state);
-    this.renderSlotCard(slotA, this.slotATitle, this.slotAMetrics, this.slotABadge, "A");
-    this.renderSlotCard(slotB, this.slotBTitle, this.slotBMetrics, this.slotBBadge, "B");
+    this.renderAbSlot(state.slotA, this.slotATitle, this.slotAMetrics, this.slotABadge, "A");
+    this.renderAbSlot(state.slotB, this.slotBTitle, this.slotBMetrics, this.slotBBadge, "B");
 
     const comparison = computeAbComparison(slotA, slotB);
     if (comparison) {
-      this.deltaHeadline.textContent = `Throughput: ${formatRatio(comparison.throughputRatio, false)}`;
-      this.deltaMetrics.textContent = [
-        `p50 latency:  ${formatRatio(comparison.p50Ratio, true)}`,
-        `p99 latency:  ${formatRatio(comparison.p99Ratio, true)}`,
-        `p99.9 tail:   ${formatRatio(comparison.p999Ratio, true)}`,
-        `Alloc ops Δ:  ${comparison.allocCountDeltaDiff >= 0 ? "+" : ""}${formatCount(comparison.allocCountDeltaDiff)}`,
-        `Heap bytes Δ: ${formatSignedBytes(comparison.allocBytesDeltaDiff)}`,
-      ].join("\n");
+      this.deltaHeadline.textContent = `Throughput: ${formatRatio(comparison.throughputRatio, false)} · p99: ${formatRatio(comparison.p99Ratio, true)} · p99.9: ${formatRatio(comparison.p999Ratio, true)}`;
+      this.deltaMetrics.textContent = `p50 ${formatRatio(comparison.p50Ratio, true)} · p95 ${formatRatio(comparison.p95Ratio, true)} · max ${formatRatio(comparison.maxRatio, true)} · alloc Δ ${formatSignedBytes(comparison.allocBytesDeltaDiff)}`;
     } else {
-      this.deltaHeadline.textContent = "--";
+      this.deltaHeadline.textContent = "Ready to compare";
       this.deltaMetrics.textContent =
-        "Pin two completed runs to compute throughput speedup & tail-latency ratios.";
+        "Run a candidate benchmark above (or pin any two runs) to compute speedup & tail latency ratios.";
     }
-    drawAbComparisonChart(this.canvasAbCompare, slotA, slotB);
 
-    // Run history table (keyed by monotonic ring revision + pinned runKeys)
-    const runKey = `${state.runHistory.revision}|${state.slotA?.runKey ?? ""}|${state.slotB?.runKey ?? ""}`;
-    if (runKey !== this.lastRenderedRunHistoryKey) {
-      this.lastRenderedRunHistoryKey = runKey;
-      this.renderRunHistoryTable(
-        state.runHistory.toArray(),
-        state.slotA?.runKey ?? null,
-        state.slotB?.runKey ?? null,
-      );
-    }
+    drawAbComparisonChart(this.canvasAbCompare, slotA, slotB);
+    this.renderRunHistory(
+      state.runHistory.toArray(),
+      state.slotA?.runKey ?? null,
+      state.slotB?.runKey ?? null,
+    );
   }
 
-  private renderSlotCard(
-    run: LoadRunSummary | null,
+  private renderAbSlot(
+    entry: LoadRunEntry | null,
     titleEl: HTMLElement,
     metricsEl: HTMLElement,
     badgeEl: HTMLElement,
-    slotLabel: "A" | "B",
+    slotName: "A" | "B",
   ): void {
-    if (!run) {
-      titleEl.textContent = "No run pinned";
-      metricsEl.textContent = `Run a benchmark or click Pin ${slotLabel} in Run History.`;
+    if (!entry) {
+      titleEl.textContent = slotName === "A" ? "No baseline pinned" : "No candidate pinned yet";
+      metricsEl.textContent =
+        slotName === "A"
+          ? "Run a benchmark or click Pin A below."
+          : "Your next completed run auto-pins to Slot B (or click Pin B below).";
       badgeEl.hidden = true;
       return;
     }
-    titleEl.textContent = `#${run.job_id} — ${formatModeLabel(run.mode)}`;
-    metricsEl.textContent = [
-      `Throughput: ${formatOpsPerSec(run.ops_per_sec)} (${formatCount(run.total_ops)} ops / ${run.elapsed_ms} ms)`,
-      `p50 / p95:  ${formatLatencyUs(run.latency.p50_us)} / ${formatLatencyUs(run.latency.p95_us)}`,
-      `p99 / p99.9:${formatLatencyUs(run.latency.p99_us)} / ${formatLatencyUs(run.latency.p999_us)}`,
-      `Alloc Δ:    ${formatSignedBytes(run.alloc_bytes_delta)} (${formatCount(run.alloc_count_delta)} allocs)`,
-    ].join("\n");
 
-    const badge = terminationBadgeMeta(run.terminated_reason);
-    badgeEl.textContent = badge.label;
-    badgeEl.className = badge.cls;
-    badgeEl.hidden = false;
+    const run = entry.summary;
+    const isBaseline = entry.runKey === 0 && run.job_id === 0;
+    titleEl.textContent = isBaseline
+      ? `Baseline · ${formatModeLabel(run.mode)}`
+      : `Job #${run.job_id} · ${formatModeLabel(run.mode)}`;
+    metricsEl.textContent = `${formatOpsPerSec(run.ops_per_sec)} ops/s · p50 ${formatLatencyUs(run.latency.p50_us)} · p95 ${formatLatencyUs(run.latency.p95_us)} · p99 ${formatLatencyUs(run.latency.p99_us)} · p99.9 ${formatLatencyUs(run.latency.p999_us)} · alloc ${formatSignedBytes(run.alloc_bytes_delta)}`;
+    if (isBaseline) {
+      badgeEl.textContent = "VPS BASELINE";
+      badgeEl.className = "term-badge term-ok mono";
+      badgeEl.hidden = false;
+    } else {
+      const badge = terminationBadgeMeta(run.terminated_reason);
+      badgeEl.textContent = badge.label;
+      badgeEl.className = badge.cls;
+      badgeEl.hidden = false;
+    }
   }
 
-  private renderRunHistoryTable(
+  private renderRunHistory(
     runs: readonly LoadRunEntry[],
-    slotARunKey: number | null,
-    slotBRunKey: number | null,
+    slotAKey: number | null,
+    slotBKey: number | null,
   ): void {
+    const cacheKey = `${runs.length}:${runs[runs.length - 1]?.runKey ?? 0}:${slotAKey ?? ""}:${slotBKey ?? ""}`;
+    if (cacheKey === this.lastRenderedRunHistoryKey) {
+      return;
+    }
+    this.lastRenderedRunHistoryKey = cacheKey;
+
     this.runHistoryBody.replaceChildren();
     if (runs.length === 0) {
       const tr = document.createElement("tr");
       const td = document.createElement("td");
       td.colSpan = 11;
       td.className = "muted empty-cell";
-      td.textContent = "No completed runs recorded in this session yet.";
+      td.textContent = "No live runs recorded in this session yet — submit a benchmark above.";
       tr.appendChild(td);
       this.runHistoryBody.appendChild(tr);
       return;
     }
 
+    const fragment = document.createDocumentFragment();
     for (let i = runs.length - 1; i >= 0; i -= 1) {
       const entry = runs[i];
-      if (!entry) {
-        continue;
-      }
+      if (!entry) continue;
       const run = entry.summary;
       const tr = document.createElement("tr");
 
-      const appendCell = (text: string): void => {
+      const appendCell = (text: string, cls?: string): void => {
         const td = document.createElement("td");
         td.textContent = text;
+        if (cls) td.className = cls;
         tr.appendChild(td);
       };
 
@@ -583,105 +505,109 @@ export class MissionControlView {
       appendCell(formatModeShort(run.mode));
 
       const statusTd = document.createElement("td");
-      const badge = document.createElement("span");
-      const meta = terminationBadgeMeta(run.terminated_reason);
-      badge.className = meta.cls;
-      badge.textContent = meta.label;
-      statusTd.appendChild(badge);
+      const badge = terminationBadgeMeta(run.terminated_reason);
+      const pill = document.createElement("span");
+      pill.className = badge.cls;
+      pill.textContent = badge.label;
+      statusTd.appendChild(pill);
       tr.appendChild(statusTd);
 
       appendCell(`${run.elapsed_ms} ms`);
       appendCell(formatOpsPerSec(run.ops_per_sec));
-      appendCell(formatLatencyUs(run.latency.p50_us));
-      appendCell(formatLatencyUs(run.latency.p95_us));
-      appendCell(formatLatencyUs(run.latency.p99_us));
-      appendCell(formatLatencyUs(run.latency.p999_us));
+      appendCell(formatLatencyUs(run.latency.p50_us), "val-p50");
+      appendCell(formatLatencyUs(run.latency.p95_us), "val-p95");
+      appendCell(formatLatencyUs(run.latency.p99_us), "val-p99");
+      appendCell(formatLatencyUs(run.latency.p999_us), "val-p999");
       appendCell(formatSignedBytes(run.alloc_bytes_delta));
 
       const actionTd = document.createElement("td");
-      const group = document.createElement("div");
-      group.className = "pin-btn-group";
+      actionTd.className = "pin-cell";
 
       const btnA = document.createElement("button");
       btnA.type = "button";
-      btnA.className =
-        slotARunKey === entry.runKey ? "btn btn-xs btn-pin-active-a" : "btn btn-xs";
-      btnA.textContent = "Pin A";
+      const isPinnedA = entry.runKey === slotAKey;
+      btnA.className = isPinnedA ? "btn btn-xs btn-pin-active" : "btn btn-ghost btn-xs";
+      btnA.textContent = isPinnedA ? "Pinned A" : "Pin A";
+      btnA.setAttribute("aria-pressed", String(isPinnedA));
+      btnA.setAttribute("aria-label", `${isPinnedA ? "Pinned" : "Pin"} Job #${run.job_id} to Slot A`);
       btnA.addEventListener("click", () => {
         this.actions.dispatch({ type: "pin_ab_slot", slot: "A", runKey: entry.runKey });
       });
 
       const btnB = document.createElement("button");
       btnB.type = "button";
-      btnB.className =
-        slotBRunKey === entry.runKey ? "btn btn-xs btn-pin-active-b" : "btn btn-xs";
-      btnB.textContent = "Pin B";
+      const isPinnedB = entry.runKey === slotBKey;
+      btnB.className = isPinnedB ? "btn btn-xs btn-pin-active" : "btn btn-ghost btn-xs";
+      btnB.textContent = isPinnedB ? "Pinned B" : "Pin B";
+      btnB.setAttribute("aria-pressed", String(isPinnedB));
+      btnB.setAttribute("aria-label", `${isPinnedB ? "Pinned" : "Pin"} Job #${run.job_id} to Slot B`);
       btnB.addEventListener("click", () => {
         this.actions.dispatch({ type: "pin_ab_slot", slot: "B", runKey: entry.runKey });
       });
 
-      group.appendChild(btnA);
-      group.appendChild(btnB);
-      actionTd.appendChild(group);
+      actionTd.append(btnA, btnB);
       tr.appendChild(actionTd);
-
-      this.runHistoryBody.appendChild(tr);
+      fragment.appendChild(tr);
     }
+
+    this.runHistoryBody.appendChild(fragment);
   }
 
   private renderTraceDrawer(state: MissionControlState): void {
-    this.traceBody.hidden = !state.traceDrawerOpen;
+    this.traceDrawer.classList.toggle("trace-drawer-collapsed", !state.traceDrawerOpen);
     this.btnToggleDrawer.setAttribute("aria-expanded", String(state.traceDrawerOpen));
     this.btnToggleDrawer.textContent = state.traceDrawerOpen ? "▾ Live Trace" : "▸ Live Trace";
     this.btnTracePause.textContent = state.tracePaused ? "Resume" : "Pause";
-
-    if (state.tracePaused) {
-      this.tracePausedBadge.hidden = false;
-      this.tracePausedBadge.textContent =
-        state.droppedTracesWhilePaused > 0
-          ? `PAUSED (+${state.droppedTracesWhilePaused} skipped)`
-          : "PAUSED";
+    this.btnTracePause.setAttribute("aria-pressed", String(state.tracePaused));
+    this.tracePausedBadge.hidden = !state.tracePaused;
+    if (state.tracePaused && state.droppedTracesWhilePaused > 0) {
+      this.tracePausedBadge.textContent = `PAUSED (+${state.droppedTracesWhilePaused} dropped)`;
     } else {
-      this.tracePausedBadge.hidden = true;
+      this.tracePausedBadge.textContent = "PAUSED";
     }
 
     const filterBtns = document.querySelectorAll<HTMLButtonElement>("[data-trace-filter]");
     for (const btn of filterBtns) {
-      btn.classList.toggle("filter-active", btn.dataset.traceFilter === state.traceFilter);
+      const isActive = btn.dataset.traceFilter === state.traceFilter;
+      btn.classList.toggle("filter-active", isActive);
+      btn.setAttribute("aria-pressed", String(isActive));
     }
 
     const allTraces = state.traces.toArray();
-    const filtered =
-      state.traceFilter === "all"
-        ? allTraces
-        : allTraces.filter((entry) => entry.level === state.traceFilter);
-    this.traceCount.textContent = `${filtered.length} / ${TRACE_BUFFER_CAP}`;
+    this.traceCount.textContent = `${allTraces.length} / ${TRACE_BUFFER_CAP}`;
 
-    if (!state.traceDrawerOpen) {
-      return;
-    }
-
-    const traceKey = `${state.traces.revision}|${state.traceFilter}`;
+    const lastTrace = allTraces.length > 0 ? allTraces[allTraces.length - 1] : null;
+    const traceKey = `${state.traceDrawerOpen}:${state.traceFilter}:${allTraces.length}:${lastTrace?.ts_us ?? 0}:${lastTrace?.message ?? ""}`;
     if (traceKey === this.lastRenderedTraceKey) {
       return;
     }
     this.lastRenderedTraceKey = traceKey;
 
+    if (!state.traceDrawerOpen) {
+      return;
+    }
+
+    const visible =
+      state.traceFilter === "all"
+        ? allTraces
+        : allTraces.filter((ev) => ev.level === state.traceFilter);
+
     this.traceBody.replaceChildren();
-    if (filtered.length === 0) {
+    if (visible.length === 0) {
       const empty = document.createElement("div");
       empty.className = "trace-empty";
-      empty.textContent = "No trace events matching current filter.";
+      empty.textContent =
+        allTraces.length === 0
+          ? "Waiting for server TraceEvent frames..."
+          : `No ${state.traceFilter.toUpperCase()} trace events in current buffer.`;
       this.traceBody.appendChild(empty);
       return;
     }
 
-    const frag = document.createDocumentFragment();
-    for (let i = filtered.length - 1; i >= 0; i -= 1) {
-      const ev = filtered[i];
-      if (!ev) {
-        continue;
-      }
+    const fragment = document.createDocumentFragment();
+    for (let i = visible.length - 1; i >= 0; i -= 1) {
+      const ev = visible[i];
+      if (!ev) continue;
       const row = document.createElement("div");
       row.className = "trace-row";
 
@@ -701,12 +627,10 @@ export class MissionControlView {
       msgSpan.className = "trace-msg";
       msgSpan.textContent = ev.message;
 
-      row.appendChild(tsSpan);
-      row.appendChild(lvlSpan);
-      row.appendChild(targetSpan);
-      row.appendChild(msgSpan);
-      frag.appendChild(row);
+      row.append(tsSpan, lvlSpan, targetSpan, msgSpan);
+      fragment.appendChild(row);
     }
-    this.traceBody.appendChild(frag);
+
+    this.traceBody.appendChild(fragment);
   }
 }

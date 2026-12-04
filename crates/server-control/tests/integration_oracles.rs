@@ -750,7 +750,20 @@ async fn redteam_http_healthz_ws_cancel_happy_path_and_trace_streaming() {
         .await
         .expect("read root");
     assert!(root_resp.starts_with("HTTP/1.1 200 OK"));
-    assert!(root_resp.contains("MISSION CONTROL"));
+    assert!(root_resp.contains("izenberk"));
+
+    let mut tcp_lab = TcpStream::connect(addr).await.expect("tcp lab");
+    tcp_lab
+        .write_all(b"GET /lab HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await
+        .expect("write lab");
+    let mut lab_resp = String::new();
+    tcp_lab
+        .read_to_string(&mut lab_resp)
+        .await
+        .expect("read lab");
+    assert!(lab_resp.starts_with("HTTP/1.1 200 OK"));
+    assert!(lab_resp.contains("MISSION CONTROL"));
 
     // 2. Verify CancelQueuedJob happy path broadcasts shifted QueueStatus to spectator.
     let mut active_owner = connect_ws(&url, Some("198.51.100.81")).await.expect("a");

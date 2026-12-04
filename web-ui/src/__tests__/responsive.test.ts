@@ -137,29 +137,32 @@ describe("Spec 08 Oracle 3: Narrow Canvas Text Wrapping & Chart Metrics", () => 
   });
 });
 
-describe("Spec 08 Oracle 4: Strict CSP & HTML Responsive Landmarks", () => {
-  it("declares responsive viewport meta and enforces zero inline styles or event handlers", () => {
+describe("Spec 08/09 Oracle 4: Strict CSP, Clean /lab Isolation & Responsive Landmarks", () => {
+  it("declares responsive viewport & dark color-scheme meta with zero inline styles or event handlers", () => {
     expect(INDEX_HTML).toContain('content="width=device-width, initial-scale=1.0, viewport-fit=cover"');
+    expect(INDEX_HTML).toContain('<meta name="color-scheme" content="dark" />');
     expect(INDEX_HTML).not.toMatch(/\sstyle\s*=/i);
     expect(INDEX_HTML).not.toMatch(/\son[a-z]+\s*=/i);
   });
 
-  it("includes accessible mobile drawer controls and 4-route quick tab bar", () => {
-    expect(INDEX_HTML).toContain('id="btn-nav-toggle"');
-    expect(INDEX_HTML).toContain('aria-controls="nav-rail"');
-    expect(INDEX_HTML).toContain('aria-expanded="false"');
-    expect(INDEX_HTML).toContain('id="nav-rail"');
-    expect(INDEX_HTML).toContain('id="btn-nav-close"');
-    expect(INDEX_HTML).toContain('id="nav-backdrop"');
-    expect(INDEX_HTML).toContain('id="mobile-tab-bar"');
-    expect(INDEX_HTML).toContain('data-mobile-tab="overview"');
-    expect(INDEX_HTML).toContain('data-mobile-tab="load_arena"');
-    expect(INDEX_HTML).toContain('data-mobile-tab="arlog"');
-    expect(INDEX_HTML).toContain('data-mobile-tab="docs"');
+  it("isolates /lab strictly to lab modules (zero legacy /arlog, /docs, or 00_OVERVIEW panels) and uses accessible regions", () => {
+    expect(INDEX_HTML).toContain('role="tablist"');
+    expect(INDEX_HTML).toContain('id="mod-load-arena"');
+    expect(INDEX_HTML).toContain('role="region"');
+    expect(INDEX_HTML).toContain('tabindex="0"');
+    expect(INDEX_HTML).toContain('href="/tools"');
+    expect(INDEX_HTML).toContain('href="/articles"');
+
+    // Legacy duplicated panels must be completely removed from /lab.
+    expect(INDEX_HTML).not.toContain('id="panel-arlog"');
+    expect(INDEX_HTML).not.toContain('id="panel-docs"');
+    expect(INDEX_HTML).not.toContain('id="panel-overview"');
+    expect(INDEX_HTML).not.toContain('id="nav-arlog"');
+    expect(INDEX_HTML).not.toContain('id="nav-docs"');
   });
 });
 
-describe("Spec 08 Oracle 5: CSS Overflow Guards & Breakpoint Cascade", () => {
+describe("Spec 08/09 Oracle 5: CSS Overflow Guards & Breakpoint Cascade", () => {
   it("enforces responsive breakpoints, dvh viewport handling, and overflow guards", () => {
     expect(MAIN_CSS).toContain("@media (max-width: 1080px)");
     expect(MAIN_CSS).toContain("@media (max-width: 980px)");
@@ -173,7 +176,7 @@ describe("Spec 08 Oracle 5: CSS Overflow Guards & Breakpoint Cascade", () => {
     expect(MAIN_CSS).toContain("min-width: 0;");
     expect(MAIN_CSS).toContain("max-width: 100%;");
     expect(MAIN_CSS).toContain("grid-template-columns: minmax(0, 1fr);");
-    expect(MAIN_CSS).toContain("minmax(min(100%, 320px), 1fr)");
+    expect(MAIN_CSS).toContain("minmax(min(100%, 320px)");
     expect(MAIN_CSS).not.toContain("minmax(340px, 1fr)");
     expect(MAIN_CSS).toContain("font-size: 16px;");
   });

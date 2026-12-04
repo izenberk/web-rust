@@ -28,6 +28,10 @@ pub enum ServerControlError {
     #[error("failed to initialize load arena: {0}")]
     ArenaInit(#[from] lab_loadtest::LoadTestError),
 
+    /// Failed to initialize the on-disk [`content_store::ContentStore`].
+    #[error("failed to initialize content store: {detail}")]
+    ContentStoreInit { detail: String },
+
     /// Building either `rt-control` or `rt-workload` Tokio runtime failed.
     #[error("failed to build Tokio runtime `{name}`")]
     RuntimeBuildFailed { name: &'static str },

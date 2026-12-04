@@ -17,6 +17,8 @@
 | `crates/lab-storage` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec + Rust concept walkthrough for human review |
 | `crates/lab-sympathy` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec + Rust concept walkthrough for human review |
 | `crates/lab-consensus` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec + Rust concept walkthrough for human review |
+| `crates/content-store` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec |
+| `crates/web-ssr` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec |
 | `crates/server-control` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec |
 | `web-ui/` | `agent-delegated` | Full implementation strictly from a `LOCKED` spec |
 

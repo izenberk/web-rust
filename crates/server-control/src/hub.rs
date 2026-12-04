@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use content_store::ContentStore;
 use lab_loadtest::{LoadArena, StopSignal};
 use protocol_schema::{
     LoadProgressTick, MAX_SAFE_JS_INT, QueueStatusSnapshot, RejectionCode, ServerMessage,
@@ -16,6 +17,7 @@ use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio::time::MissedTickBehavior;
 
 use crate::WORKLOAD_DISPATCH_CAPACITY;
+use crate::admin_auth::AdminAuthConfig;
 use crate::config::ServerConfig;
 use crate::scheduler::{
     CancelOutcome, ConnectionId, ConnectionRejectReason, QueuedJob, Scheduler, SubmitOutcome,
@@ -34,6 +36,7 @@ struct ViewerHandle {
 pub struct ControlHub {
     config: ServerConfig,
     arena: Arc<LoadArena>,
+    content_store: Arc<ContentStore>,
     alloc_snapshot: AllocSnapshotFn,
     start_instant: Instant,
     scheduler: Mutex<Scheduler>,
@@ -55,6 +58,7 @@ impl ControlHub {
     pub fn new(
         config: ServerConfig,
         arena: Arc<LoadArena>,
+        content_store: Arc<ContentStore>,
         alloc_snapshot: AllocSnapshotFn,
         trace_tx: broadcast::Sender<TraceLogEvent>,
         shutdown_rx: watch::Receiver<bool>,
@@ -73,6 +77,7 @@ impl ControlHub {
         let hub = Arc::new(Self {
             config,
             arena,
+            content_store,
             alloc_snapshot,
             start_instant: Instant::now(),
             scheduler: Mutex::new(scheduler),
@@ -94,6 +99,24 @@ impl ControlHub {
     #[must_use]
     pub const fn config(&self) -> &ServerConfig {
         &self.config
+    }
+
+    /// Returns a shared handle to the lock-free Markdown `ContentStore`.
+    #[must_use]
+    pub fn content_store(&self) -> &Arc<ContentStore> {
+        &self.content_store
+    }
+
+    /// Returns the canonical site origin string (no trailing slash).
+    #[must_use]
+    pub fn site_origin(&self) -> &str {
+        &self.config.site_origin
+    }
+
+    /// Returns the optional owner admin authentication configuration (`None` = disabled).
+    #[must_use]
+    pub fn admin_auth(&self) -> Option<&AdminAuthConfig> {
+        self.config.admin_auth.as_ref()
     }
 
     /// Monotonic milliseconds elapsed since hub creation (immune to wall-clock jumps).

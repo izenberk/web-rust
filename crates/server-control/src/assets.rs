@@ -13,17 +13,8 @@ pub const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; connect-src 'self
 /// Relative asset prefix permitted to serve packaged bundle downloads (`.tar.gz`, `.sh`, `SHA256SUMS`).
 pub const DOWNLOADS_PREFIX: &str = "downloads/";
 
-/// Explicit allowlisted SPA HTML routes served by `server-control` (unknown paths fail closed with 404).
-pub const SPA_ROUTE_PATHS: &[&str] = &[
-    "/",
-    "/arlog",
-    "/arlog/",
-    "/docs",
-    "/docs/",
-    "/docs/arlog",
-    "/docs/skills",
-    "/docs/mission-control",
-];
+/// Explicit allowlisted SPA HTML routes served by `server-control` (isolated to `/lab`).
+pub const SPA_ROUTE_PATHS: &[&str] = &["/lab", "/lab/"];
 
 /// Embedded Vite production bundle from `web-ui/dist/` (disk-backed in debug, static bytes in release).
 #[derive(Embed)]

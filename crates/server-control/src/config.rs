@@ -1,9 +1,12 @@
 //! Validated runtime configuration and environment parsing for `server-control`.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
 
 use lab_loadtest::RunnerConfig;
+use web_ssr::DEFAULT_SITE_ORIGIN;
 
+use crate::admin_auth::AdminAuthConfig;
 use crate::error::ServerControlError;
 use crate::ip::IpCidr;
 use crate::{
@@ -42,6 +45,12 @@ pub struct ServerConfig {
     pub slow_viewer_timeout_ms: u64,
     /// Worker threads for `rt-control` (`1..=CONTROL_RT_MAX_THREADS`).
     pub control_worker_threads: usize,
+    /// Directory persisting owner-authored Markdown articles on disk.
+    pub content_data_dir: PathBuf,
+    /// Canonical public site origin used for canonical links, sitemap, and RSS.
+    pub site_origin: String,
+    /// Optional owner admin authentication (`None` disables `/admin/*` fail-closed with `404`).
+    pub admin_auth: Option<AdminAuthConfig>,
 }
 
 impl Default for ServerConfig {
@@ -65,6 +74,9 @@ impl Default for ServerConfig {
             telemetry_interval_ms: TELEMETRY_INTERVAL_MS,
             slow_viewer_timeout_ms: SLOW_VIEWER_TIMEOUT_MS,
             control_worker_threads: default_control_worker_threads(),
+            content_data_dir: std::env::temp_dir().join("izenberk-test-articles"),
+            site_origin: DEFAULT_SITE_ORIGIN.to_owned(),
+            admin_auth: None,
         }
     }
 }
@@ -152,6 +164,22 @@ impl ServerConfig {
         {
             cfg.runner.max_worker_threads = parse_env_usize("max_worker_threads", &raw_workers)?;
         }
+
+        cfg.content_data_dir = match read_optional_env("CONTENT_DATA_DIR", "content_data_dir")? {
+            Some(dir) if !dir.trim().is_empty() => PathBuf::from(dir.trim()),
+            _ => PathBuf::from("data/articles"),
+        };
+
+        if let Some(origin) = read_optional_env("SITE_ORIGIN", "site_origin")? {
+            let trimmed = origin.trim().trim_end_matches('/');
+            if !trimmed.is_empty() {
+                cfg.site_origin = trimmed.to_owned();
+            }
+        }
+
+        let raw_admin_token = read_optional_env("ADMIN_AUTH_TOKEN", "admin_auth_token")?;
+        let raw_cf_email = read_optional_env("CF_ACCESS_TEAM_EMAIL", "cf_access_team_email")?;
+        cfg.admin_auth = AdminAuthConfig::new(raw_admin_token.as_deref(), raw_cf_email.as_deref());
 
         cfg.validate()?;
         Ok(cfg)

@@ -4,19 +4,32 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
+use content_store::{ContentStore, MAX_ADMIN_FORM_BYTES};
 use lab_loadtest::LoadArena;
 use protocol_schema::{PROTOCOL_VERSION, TraceLogEvent};
 use serde::Serialize;
 use tokio::net::TcpListener;
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
+use web_ssr::{EDITORIAL_CSS_PATH, EDITORIAL_JS_PATH, STUDIO_JS_PATH};
 
+use crate::admin_routes::{
+    admin_articles_redirect_get, admin_create_article_post, admin_dashboard_get,
+    admin_delete_article_post, admin_edit_about_get, admin_edit_article_get, admin_login_get,
+    admin_login_post, admin_logout_post, admin_new_article_get, admin_preview_post,
+    admin_update_about_post, admin_update_article_post,
+};
 use crate::assets::{serve_embedded_asset, serve_embedded_index};
 use crate::config::ServerConfig;
+use crate::editorial::{
+    about_handler, article_detail_handler, articles_index_handler, editorial_css_handler,
+    editorial_js_handler, home_handler, permanent_redirect_response, robots_handler, rss_handler,
+    sitemap_handler, studio_js_handler, tool_detail_handler, tools_index_handler,
+};
 use crate::error::ServerControlError;
 use crate::hub::{AllocSnapshotFn, ControlHub, run_telemetry_loop, run_workload_coordinator};
 use crate::ws::ws_upgrade_handler;
@@ -30,25 +43,104 @@ struct HealthResponse {
     active_job_id: Option<u64>,
 }
 
-/// Builds the Control Plane Axum router (explicit SPA routes, `/health`, `/healthz`, `/ws`, and embedded static/download assets).
+/// Builds the Control Plane Axum router:
+/// - Clean SSR editorial routes (`/`, `/articles`, `/articles/{slug}`, `/tools`, `/tools/{slug}`, `/about`)
+/// - Isolated interactive Systems Lab (`/lab`, `/ws`)
+/// - Owner-authenticated Article Studio (`/admin/*`, fail-closed `404` when unconfigured)
+/// - SEO feeds (`/robots.txt`, `/sitemap.xml`, `/rss.xml`), `308` legacy redirects, `/health`, `/healthz`, and embedded `/downloads/*` & `/assets/*`.
 pub fn build_router(hub: Arc<ControlHub>) -> Router {
+    let admin_router = Router::new()
+        .route("/admin", get(admin_dashboard_get))
+        .route("/admin/", get(admin_dashboard_get))
+        .route("/admin/login", get(admin_login_get).post(admin_login_post))
+        .route("/admin/logout", post(admin_logout_post))
+        .route("/admin/about/edit", get(admin_edit_about_get))
+        .route("/admin/about", post(admin_update_about_post))
+        .route(
+            "/admin/articles",
+            get(admin_articles_redirect_get).post(admin_create_article_post),
+        )
+        .route("/admin/articles/new", get(admin_new_article_get))
+        .route("/admin/articles/preview", post(admin_preview_post))
+        .route("/admin/articles/{slug}/edit", get(admin_edit_article_get))
+        .route("/admin/articles/{slug}", post(admin_update_article_post))
+        .route(
+            "/admin/articles/{slug}/delete",
+            post(admin_delete_article_post),
+        )
+        .layer(DefaultBodyLimit::max(MAX_ADMIN_FORM_BYTES));
+
     Router::new()
-        .route("/", get(root_handler))
-        .route("/arlog", get(root_handler))
-        .route("/arlog/", get(root_handler))
-        .route("/docs", get(root_handler))
-        .route("/docs/", get(root_handler))
-        .route("/docs/arlog", get(root_handler))
-        .route("/docs/skills", get(root_handler))
-        .route("/docs/mission-control", get(root_handler))
+        // Public editorial SSR routes (zero Runtime HUD, zero WS)
+        .route("/", get(home_handler))
+        .route("/articles", get(articles_index_handler))
+        .route(
+            "/articles/",
+            get(|| async { permanent_redirect_response("/articles") }),
+        )
+        .route("/articles/{slug}", get(article_detail_handler))
+        .route("/tools", get(tools_index_handler))
+        .route(
+            "/tools/",
+            get(|| async { permanent_redirect_response("/tools") }),
+        )
+        .route("/tools/{slug}", get(tool_detail_handler))
+        .route("/about", get(about_handler))
+        .route(
+            "/about/",
+            get(|| async { permanent_redirect_response("/about") }),
+        )
+        // SEO feeds & embedded editorial assets
+        .route("/robots.txt", get(robots_handler))
+        .route("/sitemap.xml", get(sitemap_handler))
+        .route("/rss.xml", get(rss_handler))
+        .route(EDITORIAL_CSS_PATH, get(editorial_css_handler))
+        .route(EDITORIAL_JS_PATH, get(editorial_js_handler))
+        .route(STUDIO_JS_PATH, get(studio_js_handler))
+        // Dedicated Systems Lab workspace & live telemetry WebSocket
+        .route("/lab", get(lab_handler))
+        .route("/lab/", get(lab_handler))
+        .route("/ws", get(ws_upgrade_handler))
+        // Legacy permanent redirects (308) preserving bookmarks & docs links
+        .route(
+            "/arlog",
+            get(|| async { permanent_redirect_response("/tools/arlog") }),
+        )
+        .route(
+            "/arlog/",
+            get(|| async { permanent_redirect_response("/tools/arlog") }),
+        )
+        .route(
+            "/docs",
+            get(|| async { permanent_redirect_response("/tools") }),
+        )
+        .route(
+            "/docs/",
+            get(|| async { permanent_redirect_response("/tools") }),
+        )
+        .route(
+            "/docs/arlog",
+            get(|| async { permanent_redirect_response("/tools/arlog") }),
+        )
+        .route(
+            "/docs/skills",
+            get(|| async { permanent_redirect_response("/tools/agent-skills") }),
+        )
+        .route(
+            "/docs/mission-control",
+            get(|| async { permanent_redirect_response("/tools/mission-control") }),
+        )
+        // Ops health endpoints
         .route("/health", get(healthz_handler))
         .route("/healthz", get(healthz_handler))
-        .route("/ws", get(ws_upgrade_handler))
+        // Owner Article Studio
+        .merge(admin_router)
+        // Embedded static assets (/assets/*, /downloads/*) — unknown paths fail closed 404
         .route("/{*path}", get(asset_handler))
         .with_state(hub)
 }
 
-async fn root_handler() -> Response {
+async fn lab_handler() -> Response {
     serve_embedded_index()
 }
 
@@ -108,9 +200,23 @@ impl RunningServer {
             .local_addr()
             .map_err(|_| ServerControlError::BindFailed { addr: bind_addr })?;
 
+        let content_store = Arc::new(
+            ContentStore::load_or_seed(config.content_data_dir.clone()).map_err(|err| {
+                ServerControlError::ContentStoreInit {
+                    detail: err.to_string(),
+                }
+            })?,
+        );
+
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let (hub, dispatch_rx) =
-            ControlHub::new(config, arena, alloc_snapshot, trace_tx, shutdown_rx.clone());
+        let (hub, dispatch_rx) = ControlHub::new(
+            config,
+            arena,
+            content_store,
+            alloc_snapshot,
+            trace_tx,
+            shutdown_rx.clone(),
+        );
 
         let router = build_router(Arc::clone(&hub));
 

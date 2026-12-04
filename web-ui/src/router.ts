@@ -1,3 +1,6 @@
+import type { LoadBenchmarkMode } from "./generated/protocol/LoadBenchmarkMode";
+import type { LoadJobRequest } from "./generated/protocol/LoadJobRequest";
+import { validateLoadJobRequest } from "./protocol/codec";
 import type { ActiveTab, DocsSection } from "./state/store";
 
 export interface ResolvedRoute {
@@ -5,9 +8,21 @@ export interface ResolvedRoute {
   readonly docsSection: DocsSection;
 }
 
+export type LabPresetParseResult =
+  | { readonly kind: "none" }
+  | { readonly kind: "valid"; readonly request: LoadJobRequest }
+  | { readonly kind: "invalid"; readonly detail: string };
+
+const ALLOWED_MODES: ReadonlySet<string> = new Set<LoadBenchmarkMode>([
+  "contention_mutex",
+  "contention_rw_lock",
+  "contention_lock_free",
+  "serialization_json",
+  "serialization_rkyv",
+]);
+
 /**
  * Resolves an incoming URL pathname to a deterministic Mission Control tab & docs section.
- * Mirrors the server-side explicit SPA route allowlist in `crates/server-control/src/server.rs`.
  */
 export function resolveRoute(pathname: string): ResolvedRoute {
   const normalized = pathname.length > 1 && pathname.endsWith("/")
@@ -15,6 +30,8 @@ export function resolveRoute(pathname: string): ResolvedRoute {
     : pathname;
 
   switch (normalized) {
+    case "/lab":
+      return { tab: "load_arena", docsSection: "arlog" };
     case "/arlog":
       return { tab: "arlog", docsSection: "arlog" };
     case "/docs":
@@ -46,8 +63,46 @@ export function routeToPathname(tab: ActiveTab, docsSection: DocsSection): strin
         case "mission_control":
           return "/docs/mission-control";
       }
-    case "overview":
     case "load_arena":
-      return "/";
+      return "/lab";
+    case "overview":
+      return "/lab";
   }
+}
+
+/**
+ * Parses optional `/lab?mode=...&concurrency=...&duration_ms=...&payload_bytes=...` deep-link
+ * presets, strictly validating every parameter against protocol bounds.
+ */
+export function parseLabPresetQuery(search: string): LabPresetParseResult {
+  const params = new URLSearchParams(search);
+  const rawMode = params.get("mode");
+  const rawConcurrency = params.get("concurrency");
+  const rawDuration = params.get("duration_ms");
+  const rawPayload = params.get("payload_bytes");
+
+  if (!rawMode && !rawConcurrency && !rawDuration && !rawPayload) {
+    return { kind: "none" };
+  }
+
+  const modeStr = (rawMode ?? "contention_mutex").trim();
+  if (!ALLOWED_MODES.has(modeStr)) {
+    return {
+      kind: "invalid",
+      detail: `Ignored unsupported preset mode '${modeStr.slice(0, 40)}'.`,
+    };
+  }
+
+  const candidate: LoadJobRequest = {
+    mode: modeStr as LoadBenchmarkMode,
+    concurrency: rawConcurrency ? Number(rawConcurrency) : 16,
+    duration_ms: rawDuration ? Number(rawDuration) : 2500,
+    payload_bytes: rawPayload ? Number(rawPayload) : 512,
+  };
+
+  const checked = validateLoadJobRequest(candidate);
+  if (!checked.ok) {
+    return { kind: "invalid", detail: `Ignored invalid lab preset: ${checked.error.detail}` };
+  }
+  return { kind: "valid", request: checked.value };
 }

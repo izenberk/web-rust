@@ -82,13 +82,14 @@ jobs:
           file "${BIN_SRC}"
           file "${BIN_SRC}" | grep -Eq 'statically linked|static-pie linked'
 
-          # Smoke-test the static release binary from /tmp (proves embedded UI is self-contained).
+          # Smoke-test the static release binary from /tmp (proves embedded UI & editorial SSR are self-contained).
           SMOKE_PORT=18943
+          SMOKE_DATA_DIR="$(mktemp -d)"
           (
             cd /tmp
-            APP_HOST=127.0.0.1 APP_PORT="${SMOKE_PORT}" "${GITHUB_WORKSPACE}/${BIN_SRC}" &
+            APP_HOST=127.0.0.1 APP_PORT="${SMOKE_PORT}" CONTENT_DATA_DIR="${SMOKE_DATA_DIR}" "${GITHUB_WORKSPACE}/${BIN_SRC}" &
             APP_PID=$!
-            trap 'kill "${APP_PID}" 2>/dev/null || true; wait "${APP_PID}" 2>/dev/null || true' EXIT
+            trap 'kill "${APP_PID}" 2>/dev/null || true; wait "${APP_PID}" 2>/dev/null || true; rm -rf "${SMOKE_DATA_DIR}"' EXIT
             for _ in $(seq 1 25); do
               if curl -fsS "http://127.0.0.1:${SMOKE_PORT}/health" | grep -q '"status":"ok"'; then
                 break
@@ -96,10 +97,15 @@ jobs:
               sleep 0.2
             done
             curl -fsS "http://127.0.0.1:${SMOKE_PORT}/health" | grep -q '"status":"ok"'
-            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/" | grep -q 'MISSION CONTROL'
-            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/arlog" | grep -q 'MISSION CONTROL'
-            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/docs" | grep -q 'MISSION CONTROL'
+            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/" | grep -q 'izenberk'
+            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/lab" | grep -q 'MISSION CONTROL'
+            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/articles" | grep -q 'Articles'
+            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/tools/arlog" | grep -q 'id="dl-hero"'
+            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/about" | grep -q 'About'
+            curl -fsSL "http://127.0.0.1:${SMOKE_PORT}/arlog" | grep -q 'id="dl-hero"'
+            curl -fsSL "http://127.0.0.1:${SMOKE_PORT}/docs" | grep -q 'Tools &amp; My Env'
             curl -fsS "http://127.0.0.1:${SMOKE_PORT}/downloads/manifest.json" | grep -q '"arlog_version"'
+            test "$(curl -sS -o /dev/null -w '%{http_code}' "http://127.0.0.1:${SMOKE_PORT}/admin")" = "404"
           )
 
           rm -rf dist-release

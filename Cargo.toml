@@ -4,22 +4,30 @@ members = [
     "crates/protocol-schema",
     "crates/telemetry-alloc",
     "crates/lab-loadtest",
+    "crates/content-store",
+    "crates/web-ssr",
     "crates/server-control",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "MIT"
 
 [workspace.dependencies]
-axum = { version = "0.8", default-features = false, features = ["ws", "tokio", "http1"] }
+ammonia = "4"
+arc-swap = "1"
+axum = { version = "0.8", default-features = false, features = ["ws", "tokio", "http1", "form", "query"] }
 futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
 hdrhistogram = { version = "7", default-features = false }
+hmac = "0.12"
+pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] }
 rkyv = { version = "0.8", features = ["bytecheck"] }
 rust-embed = "8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.10"
+subtle = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "time", "net", "signal"] }
 tokio-tungstenite = "0.26"
