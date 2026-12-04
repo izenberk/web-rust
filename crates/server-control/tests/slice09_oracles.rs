@@ -134,6 +134,19 @@ fn oracle_5_and_6_editorial_isolation_seo_and_lab_baseline() {
                 "{path}: missing canonical"
             );
             assert!(body.contains("og:title"), "{path}: missing og:title");
+            assert!(body.contains("og:image"), "{path}: missing og:image");
+            assert!(
+                body.contains("rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\""),
+                "{path}: missing SVG favicon link"
+            );
+            assert!(
+                body.contains("<svg class=\"brand-mark\""),
+                "{path}: missing inline SVG brand mark"
+            );
+            assert!(
+                !body.contains("brand-tag"),
+                "{path}: navbar must use clean [mark] izenberk without .brand-tag"
+            );
             assert!(
                 !body.contains("hud-bar"),
                 "{path}: must NOT render Runtime HUD"
@@ -150,7 +163,9 @@ fn oracle_5_and_6_editorial_isolation_seo_and_lab_baseline() {
             ("/robots.txt", "Disallow: /admin/"),
             ("/sitemap.xml", "/articles/dual-runtime-tail-latency"),
             ("/rss.xml", "<rss version=\"2.0\">"),
-            ("/assets/editorial-v4.css", "@view-transition"),
+            ("/assets/editorial-v5.css", "@view-transition"),
+            ("/assets/editorial-v5.css", "#c5a880"),
+            ("/assets/editorial-v5.css", "#121926"),
             ("/assets/editorial-v3.js", "enhanceProseCodeBlocks"),
             ("/assets/studio-v2.js", "parseMarkdownToBlocks"),
             ("/assets/studio-v2.js", "focusFirstBodyLine"),
@@ -173,6 +188,28 @@ fn oracle_5_and_6_editorial_isolation_seo_and_lab_baseline() {
             }
         }
 
+        // Brand identity static assets embedded via web-ui/public -> dist
+        for (path, expected_ct) in [
+            ("/favicon.svg", "image/svg+xml"),
+            ("/favicon.ico", "image/x-icon"),
+            ("/apple-touch-icon.png", "image/png"),
+            ("/icon-192.png", "image/png"),
+            ("/icon-512.png", "image/png"),
+            ("/og-image.png", "image/png"),
+            ("/manifest.json", "application/json"),
+        ] {
+            let req =
+                format!("GET {path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            let (st, head, body) = raw_http(addr, &req).await;
+            assert_eq!(st, 200, "{path} must return 200");
+            assert_eq!(
+                header_val(&head, "content-type"),
+                Some(expected_ct),
+                "{path} content-type mismatch"
+            );
+            assert!(!body.is_empty(), "{path} must have non-empty payload");
+        }
+
         // Oracle 6: /lab returns isolated Mission Control HTML with Lab CSP & Slot A baseline
         let (st_lab, head_lab, body_lab) = raw_http(
             addr,
@@ -193,6 +230,12 @@ fn oracle_5_and_6_editorial_isolation_seo_and_lab_baseline() {
         assert!(
             body_lab.contains("href=\"/articles\""),
             "/lab must share site top nav"
+        );
+        assert!(
+            body_lab.contains("<svg class=\"brand-mark\"")
+                && body_lab.contains("href=\"/favicon.svg\"")
+                && !body_lab.contains("brand-tag"),
+            "/lab must render [mark] izenberk brand mark and favicon"
         );
         assert!(
             !body_lab.contains("panel-arlog")

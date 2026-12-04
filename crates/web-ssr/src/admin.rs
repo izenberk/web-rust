@@ -3,7 +3,7 @@
 use content_store::{AboutRecord, ArticleRecord, SiteCache};
 
 use crate::STUDIO_JS_PATH;
-use crate::layout::{NavSection, PageMeta, render_document};
+use crate::layout::{NavSection, PageMeta, render_brand_mark, render_document};
 
 /// Whether the admin article editor is creating a new article, editing an existing slug,
 /// or editing the unique singleton About Me page.
@@ -72,7 +72,12 @@ pub fn render_admin_login(error: Option<&str>, origin: &str) -> String {
 
     render_document(&meta, |h| {
         h.raw("<section class=\"admin-auth-card\">\n");
-        h.raw("  <div class=\"eyebrow mono\">OWNER STUDIO</div>\n");
+        h.raw("  <div class=\"admin-auth-brand\">\n");
+        h.raw("    ");
+        render_brand_mark(h, "admin-brand-mark", 40);
+        h.raw("\n");
+        h.raw("    <div class=\"eyebrow mono\">OWNER STUDIO</div>\n");
+        h.raw("  </div>\n");
         h.raw("  <h1 class=\"page-title\">Sign In</h1>\n");
         h.raw("  <p class=\"page-subtitle\">Enter your configured admin token to manage site pages, drafts, and published articles.</p>\n");
         if let Some(err) = error {

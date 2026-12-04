@@ -34,9 +34,15 @@ pub fn render_document(meta: &PageMeta<'_>, render_main: impl FnOnce(&mut HtmlBu
     h.raw("  <meta charset=\"UTF-8\">\n");
     h.raw("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, viewport-fit=cover\">\n");
     h.raw("  <meta name=\"color-scheme\" content=\"dark\">\n");
+    h.raw("  <meta name=\"theme-color\" content=\"#121926\">\n");
     h.raw("  <title>");
     h.text(meta.title);
     h.raw("</title>\n");
+
+    h.raw("  <link rel=\"icon\" type=\"image/svg+xml\" href=\"/favicon.svg\">\n");
+    h.raw("  <link rel=\"icon\" type=\"image/x-icon\" href=\"/favicon.ico\" sizes=\"32x32\">\n");
+    h.raw("  <link rel=\"apple-touch-icon\" sizes=\"180x180\" href=\"/apple-touch-icon.png\">\n");
+    h.raw("  <link rel=\"manifest\" href=\"/manifest.json\">\n");
 
     h.raw("  <meta name=\"description\"");
     h.attr("content", meta.description);
@@ -62,15 +68,25 @@ pub fn render_document(meta: &PageMeta<'_>, render_main: impl FnOnce(&mut HtmlBu
     h.raw("  <meta property=\"og:description\"");
     h.attr("content", meta.description);
     h.raw(">\n");
+    let og_image = og_image_url_from_canonical(meta.canonical_url);
     h.raw("  <meta property=\"og:url\"");
     h.attr("content", meta.canonical_url);
     h.raw(">\n");
-    h.raw("  <meta name=\"twitter:card\" content=\"summary\">\n");
+    h.raw("  <meta property=\"og:image\"");
+    h.attr("content", &og_image);
+    h.raw(">\n");
+    h.raw("  <meta property=\"og:image:width\" content=\"1200\">\n");
+    h.raw("  <meta property=\"og:image:height\" content=\"630\">\n");
+    h.raw("  <meta property=\"og:image:alt\" content=\"izenberk.com — Rust Systems Engineering &amp; Live Lab\">\n");
+    h.raw("  <meta name=\"twitter:card\" content=\"summary_large_image\">\n");
     h.raw("  <meta name=\"twitter:title\"");
     h.attr("content", meta.title);
     h.raw(">\n");
     h.raw("  <meta name=\"twitter:description\"");
     h.attr("content", meta.description);
+    h.raw(">\n");
+    h.raw("  <meta name=\"twitter:image\"");
+    h.attr("content", &og_image);
     h.raw(">\n");
 
     h.raw("  <link rel=\"stylesheet\"");
@@ -99,13 +115,41 @@ pub fn render_document(meta: &PageMeta<'_>, render_main: impl FnOnce(&mut HtmlBu
     h.into_string()
 }
 
+fn og_image_url_from_canonical(canonical_url: &str) -> String {
+    if let Some((scheme, rest)) = canonical_url.split_once("://") {
+        let authority = rest.split('/').next().unwrap_or("");
+        if !authority.is_empty() {
+            return format!("{scheme}://{authority}/og-image.png");
+        }
+    }
+    "/og-image.png".to_owned()
+}
+
+/// Renders the handcrafted geometric 5-tooth gear + split Berk mountain mark as an inline SVG.
+pub(crate) fn render_brand_mark(h: &mut HtmlBuf, class: &str, size: u16) {
+    h.raw("<svg");
+    h.attr("class", class);
+    h.raw(" viewBox=\"0 0 128 128\"");
+    let size_s = size.to_string();
+    h.attr("width", &size_s);
+    h.attr("height", &size_s);
+    h.raw(" fill=\"none\" aria-hidden=\"true\" focusable=\"false\">");
+    h.raw("<path d=\"M 64.00,17.50 L 56.65,18.03 L 56.27,29.24 A 40.50,40.50 0 0 0 41.94,35.03 L 33.87,27.23 L 23.31,37.44 L 30.82,45.77 A 40.50,40.50 0 0 0 24.54,59.89 L 13.31,59.88 L 12.80,74.56 L 24.00,75.34 L 36.34,73.38 A 28.00,28.00 0 0 1 64.00,41.00 Z\" fill=\"#C5A880\"/>");
+    h.raw("<path d=\"M 64.00,17.50 L 71.35,18.03 L 71.73,29.24 A 40.50,40.50 0 0 1 86.06,35.03 L 94.13,27.23 L 104.69,37.44 L 97.18,45.77 A 40.50,40.50 0 0 1 103.46,59.89 L 114.69,59.88 L 115.20,74.56 L 104.00,75.34 L 91.66,73.38 A 28.00,28.00 0 0 0 64.00,41.00 Z\" fill=\"#2A4B7C\"/>");
+    h.raw("<polygon points=\"18.0,109.0 49.5,63.0 53.0,67.5 64.0,48.0 64.0,69.0 36.0,109.0\" fill=\"#C5A880\"/>");
+    h.raw("<polygon points=\"64.0,48.0 73.5,62.5 77.0,58.0 110.0,109.0 56.0,109.0 75.5,81.0 75.5,64.5 64.0,81.0\" fill=\"#2A4B7C\"/>");
+    h.raw("<polygon points=\"44.5,109.0 75.5,64.5 75.5,81.0 56.0,109.0\" fill=\"#C5A880\"/>");
+    h.raw("</svg>");
+}
+
 fn render_top_nav(h: &mut HtmlBuf, active: NavSection) {
     h.raw("<header class=\"site-header\">\n");
     h.raw("  <div class=\"site-header-inner\">\n");
     h.raw("    <a class=\"site-brand\" href=\"/\">\n");
-    h.raw("      <span class=\"brand-mark\" aria-hidden=\"true\"></span>\n");
+    h.raw("      ");
+    render_brand_mark(h, "brand-mark", 28);
+    h.raw("\n");
     h.raw("      <span class=\"brand-name\">izenberk</span>\n");
-    h.raw("      <span class=\"brand-tag mono\">rust · systems</span>\n");
     h.raw("    </a>\n");
     h.raw("    <nav class=\"site-nav\" aria-label=\"Primary\">\n");
     render_nav_link(h, "/", "Home", active == NavSection::Home, false);
@@ -152,7 +196,9 @@ fn render_footer(h: &mut HtmlBuf) {
     h.raw("<footer class=\"site-footer\">\n");
     h.raw("  <div class=\"site-footer-inner\">\n");
     h.raw("    <div class=\"footer-left\">\n");
-    h.raw("      <span class=\"footer-brand\">Korn-aphichit Ngaopan (@izenberk)</span>\n");
+    h.raw("      <span class=\"footer-brand-wrap\">");
+    render_brand_mark(h, "footer-mark", 18);
+    h.raw("<span class=\"footer-brand\">Korn-aphichit Ngaopan (@izenberk)</span></span>\n");
     h.raw("      <span class=\"footer-sep\" aria-hidden=\"true\">·</span>\n");
     h.raw("      <span class=\"mono footer-meta\">Single Static Rust Binary · Zero Runtime JS Deps</span>\n");
     h.raw("    </div>\n");

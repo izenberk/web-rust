@@ -183,7 +183,7 @@ pub async fn rss_handler(State(hub): State<Arc<ControlHub>>) -> Response {
     )
 }
 
-/// `GET /assets/editorial-v4.css`
+/// `GET /assets/editorial-v5.css`
 pub async fn editorial_css_handler() -> Response {
     let mut resp = (StatusCode::OK, EDITORIAL_CSS).into_response();
     let headers = resp.headers_mut();

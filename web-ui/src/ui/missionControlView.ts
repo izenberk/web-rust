@@ -339,8 +339,8 @@ export class MissionControlView {
     drawSparkline(
       this.canvasHudAlloc,
       hist.map((s) => s.alloc_ops_per_sec),
-      "#f97316",
-      "rgba(249, 115, 22, 0.16)",
+      "#c5a880",
+      "rgba(197, 168, 128, 0.18)",
     );
 
     this.navSeqMeta.textContent = `seq: ${state.lastSeq ?? "--"} · gaps: ${state.seqGapCount}`;
