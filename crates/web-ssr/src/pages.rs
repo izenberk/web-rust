@@ -254,7 +254,7 @@ pub fn render_articles_index(cache: &SiteCache, active_tag: Option<&str>, origin
     })
 }
 
-/// Renders a single published article (`GET /articles/{slug}`) with `68ch` measure and sticky TOC.
+/// Renders a single published article (`GET /articles/{slug}`) with responsive `860px` max prose column and sticky TOC.
 #[must_use]
 pub fn render_article_detail(article: &ArticleRecord, origin: &str) -> String {
     let canonical = format!("{origin}/articles/{}", article.slug);

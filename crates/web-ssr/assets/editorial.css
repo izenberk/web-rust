@@ -221,6 +221,7 @@ a {
   line-height: 1.12;
   letter-spacing: -0.03em;
   font-weight: 750;
+  text-wrap: balance;
 }
 
 .hero-lead {
@@ -232,7 +233,7 @@ a {
 
 .page-header,
 .tool-header {
-  max-width: 760px;
+  max-width: 860px;
   margin-bottom: 2rem;
 }
 
@@ -241,6 +242,7 @@ a {
   font-size: clamp(1.75rem, 3.6vw, 2.5rem);
   line-height: 1.18;
   letter-spacing: -0.025em;
+  text-wrap: balance;
 }
 
 .page-subtitle {
@@ -713,18 +715,22 @@ a {
   align-items: center;
 }
 
-/* Article Detail & Prose Typography (68ch max measure) */
+/* Article Detail & Prose Typography (responsive up to 860px prose column) */
 .article-layout {
   display: grid;
-  grid-template-columns: minmax(0, 68ch) minmax(200px, 240px);
-  justify-content: space-between;
-  gap: 2.5rem;
+  grid-template-columns: minmax(0, 1fr) 240px;
+  gap: 3rem;
   align-items: start;
+}
+
+.article-layout:not(:has(.toc-rail)) {
+  grid-template-columns: minmax(0, 860px);
 }
 
 .prose-column {
   min-width: 0;
-  max-width: 68ch;
+  width: 100%;
+  max-width: 860px;
 }
 
 .article-head {
@@ -738,6 +744,7 @@ a {
   font-size: clamp(1.75rem, 3.6vw, 2.4rem);
   line-height: 1.18;
   letter-spacing: -0.025em;
+  text-wrap: balance;
 }
 
 .article-summary {
@@ -768,6 +775,7 @@ a {
   font-size: 1.04rem;
   line-height: 1.75;
   color: #e5e7eb;
+  overflow-wrap: break-word;
 }
 
 .prose h1 {
@@ -777,6 +785,7 @@ a {
   line-height: 1.22;
   letter-spacing: -0.025em;
   scroll-margin-top: 5rem;
+  text-wrap: balance;
 }
 
 .prose h2 {
@@ -784,16 +793,19 @@ a {
   font-size: 1.4rem;
   line-height: 1.28;
   scroll-margin-top: 5rem;
+  text-wrap: balance;
 }
 
 .prose h3 {
   margin: 1.65rem 0 0.6rem;
   font-size: 1.12rem;
   scroll-margin-top: 5rem;
+  text-wrap: balance;
 }
 
 .prose p {
   margin: 0 0 1.15rem;
+  text-wrap: pretty;
 }
 
 .prose a {
@@ -818,6 +830,7 @@ a {
   border-left: 3px solid var(--accent);
   background: var(--surface);
   color: var(--text-muted);
+  text-wrap: pretty;
 }
 
 .prose code {
@@ -913,6 +926,9 @@ a {
 .toc-sticky {
   position: sticky;
   top: 5.2rem;
+  max-block-size: calc(100dvh - 6.5rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border-left: 1px solid var(--border);
   padding-left: 1rem;
 }
@@ -985,9 +1001,8 @@ a {
 /* About Page 2-Column Editorial + Profile Card */
 .about-layout {
   display: grid;
-  grid-template-columns: minmax(0, 68ch) minmax(230px, 280px);
-  justify-content: space-between;
-  gap: 2.5rem;
+  grid-template-columns: minmax(0, 1fr) 280px;
+  gap: 3rem;
   align-items: start;
 }
 
@@ -1439,7 +1454,7 @@ a {
 
 .studio-shell[data-studio-mode="blocks"] .studio-doc-col,
 .studio-shell[data-studio-mode="markdown"] .studio-doc-col {
-  max-width: 78ch;
+  max-width: 860px;
   width: 100%;
   margin: 0 auto;
 }
@@ -1458,7 +1473,7 @@ a {
 }
 
 .studio-shell[data-studio-mode="preview"] .studio-preview-col {
-  max-width: 72ch;
+  max-width: 860px;
   width: 100%;
   margin: 0 auto;
 }
@@ -2060,10 +2075,17 @@ dialog.confirm-dialog::backdrop {
 
 /* Responsive Breakpoints (down to 320px with zero horizontal overflow) */
 @media (max-width: 960px) {
+  .ed-main {
+    padding: 2rem 1.25rem 3.25rem;
+  }
   .article-layout,
+  .article-layout:not(:has(.toc-rail)),
   .about-layout,
   .editor-split {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .prose-column {
+    max-width: 100%;
   }
   .toc-rail {
     display: none;
@@ -2087,6 +2109,28 @@ dialog.confirm-dialog::backdrop {
   .field-input,
   .field-textarea {
     font-size: 16px;
+  }
+}
+
+@media (max-width: 640px) {
+  .site-header-inner,
+  .site-footer {
+    padding-inline: 1rem;
+  }
+  .ed-main {
+    padding: 1.5rem 1rem 3rem;
+  }
+  .prose {
+    font-size: 1rem;
+  }
+}
+
+@media (max-width: 480px) {
+  .site-header-inner {
+    padding: 0.6rem 0.85rem;
+  }
+  .ed-main {
+    padding: 1.25rem 0.85rem 2.5rem;
   }
 }
 

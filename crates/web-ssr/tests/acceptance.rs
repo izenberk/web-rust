@@ -7,10 +7,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use content_store::{ArticleDraftInput, ContentStore};
 use web_ssr::{
-    AdminEditorForm, AdminEditorMode, DEFAULT_SITE_ORIGIN, STUDIO_JS, STUDIO_JS_PATH,
-    default_arlog_variations, render_about, render_admin_editor, render_article_detail,
-    render_articles_index, render_home, render_robots_txt, render_rss_xml, render_sitemap_xml,
-    render_tool_detail, render_tools_index,
+    AdminEditorForm, AdminEditorMode, DEFAULT_SITE_ORIGIN, EDITORIAL_CSS, EDITORIAL_CSS_PATH,
+    STUDIO_JS, STUDIO_JS_PATH, default_arlog_variations, render_about, render_admin_editor,
+    render_article_detail, render_articles_index, render_home, render_robots_txt, render_rss_xml,
+    render_sitemap_xml, render_tool_detail, render_tools_index,
 };
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -171,4 +171,39 @@ fn admin_studio_blocks_implicit_enter_submit_and_supports_notion_obsidian_enter_
     assert!(STUDIO_JS.contains("type: \"h1\""));
     assert!(STUDIO_JS.contains("tag === \"INPUT\" || tag === \"SELECT\""));
     assert!(STUDIO_JS.contains("outdentCurrentLine"));
+}
+
+#[test]
+fn editorial_css_implements_responsive_pc_tablet_mobile_article_layout() {
+    assert_eq!(EDITORIAL_CSS_PATH, "/assets/editorial-v6.css");
+    assert!(
+        !EDITORIAL_CSS.contains("68ch"),
+        "legacy 68ch narrow prose cap must be removed"
+    );
+    assert!(
+        EDITORIAL_CSS.contains("grid-template-columns: minmax(0, 1fr) 240px;"),
+        "PC article layout must expand prose column alongside 240px TOC"
+    );
+    assert!(
+        EDITORIAL_CSS.contains(".article-layout:not(:has(.toc-rail))"),
+        "TOC-less articles must stay aligned at 860px without reserving an empty rail"
+    );
+    assert!(
+        EDITORIAL_CSS.contains("max-width: 860px;"),
+        "prose column and studio must use 860px max width"
+    );
+    assert!(
+        EDITORIAL_CSS.contains("overflow-wrap: break-word;"),
+        "prose must wrap long unbreakable tokens cleanly on narrow mobile screens"
+    );
+    assert!(
+        EDITORIAL_CSS.contains("@media (max-width: 960px)")
+            && EDITORIAL_CSS.contains("max-width: 100%;"),
+        "tablet breakpoint must expand prose-column to full container width"
+    );
+    assert!(
+        EDITORIAL_CSS.contains("@media (max-width: 640px)")
+            && EDITORIAL_CSS.contains("@media (max-width: 480px)"),
+        "mobile breakpoints must tighten editorial container padding to match /lab"
+    );
 }

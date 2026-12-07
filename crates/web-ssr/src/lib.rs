@@ -25,7 +25,7 @@ pub const EDITORIAL_JS: &str = include_str!("../assets/editorial.js");
 pub const STUDIO_JS: &str = include_str!("../assets/studio.js");
 
 /// Public static asset path for the editorial stylesheet.
-pub const EDITORIAL_CSS_PATH: &str = "/assets/editorial-v5.css";
+pub const EDITORIAL_CSS_PATH: &str = "/assets/editorial-v6.css";
 
 /// Public static asset path for the editorial progressive enhancement script.
 pub const EDITORIAL_JS_PATH: &str = "/assets/editorial-v3.js";
