@@ -60,9 +60,12 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
   it("keeps DEFAULT_BUNDLE_MANIFEST in exact SHA-256 & byte-size parity with public/downloads/manifest.json", () => {
     const parsed = parseBundleManifest(committedManifest as unknown);
     expect(parsed).not.toBeNull();
+    expect(parsed?.arlog_version).toBe("1.2.0");
     expect(parsed?.arlog_version).toBe(DEFAULT_BUNDLE_MANIFEST.arlog_version);
     expect(parsed?.artifacts).toEqual(DEFAULT_BUNDLE_MANIFEST.artifacts);
     expect(parsed?.skills).toEqual(DEFAULT_BUNDLE_MANIFEST.skills);
+    expect(parsed?.skills.length).toBe(5);
+    expect(parsed?.skills.some((s) => s.name === "arlog-ops")).toBe(false);
   });
 
   it("fails closed on malformed, traversal, bad-hash, or oversized manifest payloads", () => {
@@ -129,6 +132,18 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
 
     const tzMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "display_tz");
     expect(tzMatches.length).toBeGreaterThan(0);
+
+    const skillInstallMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "arlog skill");
+    expect(skillInstallMatches.length).toBeGreaterThan(0);
+
+    const staleProofMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "STALE_PROOF");
+    expect(staleProofMatches.length).toBeGreaterThan(0);
+
+    const suiteMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "arlog_run_proof_suite");
+    expect(suiteMatches.length).toBeGreaterThan(0);
+
+    const auditMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "arlog_get_audit_digest");
+    expect(auditMatches.length).toBeGreaterThan(0);
 
     const xssMatches = filterDocEntries(
       TOOL_DOC_ENTRIES,

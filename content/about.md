@@ -16,7 +16,7 @@ I build software that proves its behavior under real hardware constraints rather
 
 - **[Systems Lab](/lab):** A live, isolated Mission Control console streaming real `10 Hz` Rust allocator telemetry and running multiplayer contention and zero-copy benchmarks.
 - **[Articles](/articles):** Deep-dive writing on concurrency, memory layout, tail latency, and verifiable AI systems—linked directly to reproducible lab presets.
-- **[Tools & Env](/tools):** Open tooling I use daily, led by **`arlog`** (a local-first BLAKE3 execution ledger) and a 6-stage spec-driven agent skill set.
+- **[Tools & Env](/tools):** Open tooling I use daily, led by **`arlog`** (a local-first BLAKE3 execution ledger with its built-in `arlog-ops` skill) and a 5-stage spec-driven agent skill set.
 
 ## Profiles & Source
 

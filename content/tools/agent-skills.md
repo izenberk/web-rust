@@ -1,34 +1,49 @@
 ---
 slug: agent-skills
 category: skill
-name: Global Agent Skills (6-Stage Workflow)
-tagline: Portable spec-driven engineering skills governing requirements, JIT specs, fail-closed builds, and red-team audits.
-version: 1.1.2
-summary: Six composable SKILL.md modules packaged inside the arlog bundle to keep AI coding agents disciplined across multi-session Rust and TypeScript engineering.
+name: Global Agent Skills (5-Stage Workflow + arlog-ops)
+tagline: Portable spec-driven engineering skills governing requirements, JIT specs, fail-closed builds, and red-team audits—paired with arlog's built-in arlog-ops skill.
+version: 1.2.0
+summary: Five composable workflow SKILL.md modules packaged in agent-skills-v1.2.0.tar.gz, paired with the arlog-ops ledger adapter shipped directly inside the arlog v1.2.0 binary.
 install_snippet: curl -fsSL https://izenberk.com/downloads/install.sh | bash -s -- --base-url https://izenberk.com --mode skills-only
 sort_order: 20
 ---
 
-## Six-Stage Engineering Pipeline
+## Five-Stage Workflow + Built-In `arlog-ops`
 
-Every feature in this repository moves through a repeatable gate sequence so design trade-offs are settled before code exists and verified adversarially before release:
+Every feature in this repository moves through a repeatable gate sequence so design trade-offs are settled before code exists and verified adversarially before release. Starting with `arlog` v1.2.0, **`arlog-ops` ships directly inside the `arlog` binary** (`arlog skill install`), while the **5 workflow skills** ship in the portable `agent-skills-v1.2.0.tar.gz` archive:
 
-| Stage | Skill | Role & Core Invariants |
+| Stage | Skill | Distribution & Core Invariants |
 | :--- | :--- | :--- |
-| **Cross-Cutting** | `arlog-ops` | Single source of truth for reading handoffs, recording frozen briefs/locked specs, running OS proofs, and escalating human gates |
-| **Phase 1** | `req-analyzer` | Interrogates vague ideas across 5 axes (Goals, Trust, Invariants, Bounds, Failure Policy) into a locked Requirements Brief with zero premature code |
-| **Phase 2** | `jit-spec` | Converts a settled brief into a dense technical spec with compile-time upper bounds, failure matrix, and falsifiable acceptance oracles |
-| **Phase 3** | `spec-implement` | Implements an agent-delegated slice strictly from a `LOCKED` spec while honoring `AGENTS.md` write boundaries and running full quality gates |
-| **Phase 4** | `redteam-review` | Adversarially audits diffs against spec caps, concurrency hazards, XSS/traversal inputs, and missing edge-case tests |
-| **Phase 5** | `session-handoff` | Compresses settled state, rejected paths, and exact next steps before switching machines or context windows |
+| **Cross-Cutting** | `arlog-ops` | **Built into `arlog` v1.2.0 (`arlog skill install`)** — Single source of truth for reading handoffs, recording frozen briefs/locked specs, logging milestone `file_diff` checkpoints, running OS proof suites, and enforcing stale-proof & human gates |
+| **Phase 1** | `req-analyzer` | **Packaged workflow skill** — Interrogates vague ideas across 5 axes (Goals, Trust, Invariants, Bounds, Failure Policy) into a locked Requirements Brief with zero premature code |
+| **Phase 2** | `jit-spec` | **Packaged workflow skill** — Converts a settled brief into a dense technical spec with compile-time upper bounds, failure matrix, and falsifiable acceptance oracles |
+| **Phase 3** | `spec-implement` | **Packaged workflow skill** — Implements an agent-delegated slice strictly from a `LOCKED` spec while honoring `AGENTS.md` write boundaries and running full quality gates |
+| **Phase 4** | `redteam-review` | **Packaged workflow skill** — Adversarially audits diffs against spec caps, concurrency hazards, XSS/traversal inputs, and missing edge-case tests |
+| **Phase 5** | `session-handoff` | **Packaged workflow skill** — Compresses settled state, rejected paths, and exact next steps before switching machines or context windows |
 
-## Portable Installation (Any OS)
+## Installation
 
-The portable skills archive (`agent-skills-v1.1.2.tar.gz`) works on Linux, macOS, and WSL. Download it directly from [/tools/arlog](/tools/arlog) or install with:
+### 1. Full Linux `x86_64` Bundle (`arlog` + all skills automatically)
+
+The full installer downloads `arlog-v1.2.0-linux-x86_64-bundle.tar.gz`, verifies SHA-256, installs the 5 workflow skills, installs `arlog` v1.2.0, and automatically runs `arlog skill install --dir <SKILLS_DIR> --force` to install `arlog-ops`:
 
 ```bash
+curl -fsSL https://izenberk.com/downloads/install.sh | bash -s -- \
+  --base-url https://izenberk.com
+```
+
+### 2. Portable Workflow Skills + Built-In `arlog-ops` (Any OS)
+
+The portable workflow archive (`agent-skills-v1.2.0.tar.gz`) works on Linux, macOS, and WSL. Download it from [/tools/arlog](/tools/arlog) or install the 5 workflow skills and then install `arlog-ops` from your `arlog` binary:
+
+```bash
+# Install the 5 portable workflow skills
 curl -fsSL https://izenberk.com/downloads/install.sh | bash -s -- \
   --base-url https://izenberk.com \
   --mode skills-only \
   --skills-dir ~/.gemini/config/skills
+
+# Install arlog-ops directly from arlog v1.2.0 (supports --gemini, --claude, --codex, --project, --dir)
+arlog skill install --gemini --force
 ```

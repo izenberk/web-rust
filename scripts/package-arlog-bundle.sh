@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deterministic packager and verifier for the Mission Control `/arlog` AI Tooling bundle
-# (arlog v1.1.2 static Linux x86_64 binary + 6-skill global agent skill suite).
+# (arlog v1.2.0 static Linux x86_64 binary with built-in arlog-ops skill + 5 workflow skills).
 #
 # Usage:
 #   bash scripts/package-arlog-bundle.sh --build [--arlog-bin PATH] [--skills-dir PATH]
@@ -11,8 +11,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${REPO_ROOT}/web-ui/public/downloads"
 
-BUNDLE_VERSION="1.1.2"
-ARLOG_VERSION="1.1.2"
+BUNDLE_VERSION="1.2.0"
+ARLOG_VERSION="1.2.0"
 FULL_ARCHIVE="arlog-v${ARLOG_VERSION}-linux-x86_64-bundle.tar.gz"
 SKILLS_ARCHIVE="agent-skills-v${BUNDLE_VERSION}.tar.gz"
 INSTALLER_NAME="install.sh"
@@ -25,7 +25,6 @@ MAX_MANIFEST_BYTES=65536
 MAX_SHA256SUMS_BYTES=8192
 
 REQUIRED_SKILLS=(
-  "arlog-ops"
   "req-analyzer"
   "jit-spec"
   "spec-implement"
@@ -126,6 +125,14 @@ if [[ -d "\${SCRIPT_DIR}/skills" ]]; then
   done
 fi
 
+if [[ "\${INCLUDE_BIN}" == "1" && -x "\${BIN_DIR}/arlog" ]]; then
+  "\${BIN_DIR}/arlog" skill install --dir "\${SKILLS_DIR}" --force
+  echo "Installed built-in arlog-ops skill -> \${SKILLS_DIR}/arlog-ops/SKILL.md"
+else
+  echo "Note: arlog-ops ships inside the arlog binary. After installing arlog, run:"
+  echo "  arlog skill install --dir \"\${SKILLS_DIR}\" --force  # or --gemini / --claude / --codex / --project"
+fi
+
 echo "Done. Ensure \${BIN_DIR} is on PATH and run: arlog --version"
 EOF
   chmod 0755 "${dest}"
@@ -140,15 +147,16 @@ write_bundle_readme() {
 Packaged from Rust Systems Mission Control (\`/arlog\` & \`/docs\`).
 
 ## Contents
-- \`skills/\`: Global engineering workflow skills:
-  - \`arlog-ops\` — Local-first BLAKE3 hash-chained execution ledger adapter (MCP-first + CLI fallback)
+- \`skills/\`: 5 Global engineering workflow skills:
   - \`req-analyzer\` — Systems requirements analyzer producing locked Requirements Briefs
   - \`jit-spec\` — Just-in-time falsifiable technical specification architect
   - \`spec-implement\` — Fail-closed spec implementer enforcing AGENTS.md ownership & quality gates
   - \`redteam-review\` — Adversarial auditor & edge-case oracle generator
   - \`session-handoff\` — Compact cross-session state compressor
 $(if [[ "${kind}" == "full-linux-x86_64" ]]; then
-  echo "- \`bin/arlog\`: Static-PIE Linux x86_64 \`arlog\` v${ARLOG_VERSION} CLI + stdio MCP server binary"
+  echo "- \`bin/arlog\`: Static-PIE Linux x86_64 \`arlog\` v${ARLOG_VERSION} CLI + stdio MCP server binary (includes built-in \`arlog-ops\` skill installed via \`arlog skill install\`)"
+else
+  echo "- Note: \`arlog-ops\` ships inside the \`arlog\` v${ARLOG_VERSION} repository/binary. Install it with \`arlog skill install --gemini\` (or \`--claude\` / \`--codex\` / \`--project\` / \`--dir <PATH>\`)."
 fi)
 - \`install.sh\`: Offline installer for this extracted archive
 
@@ -353,6 +361,7 @@ build_bundle() {
   trap "rm -rf '${tmp_stage}'" EXIT
 
   mkdir -p "${OUT_DIR}"
+  rm -f "${OUT_DIR}"/arlog-v*-linux-x86_64-bundle.tar.gz "${OUT_DIR}"/agent-skills-v*.tar.gz
 
   # 1. Stage Full Linux x86_64 bundle
   local full_dir="${tmp_stage}/arlog-v${ARLOG_VERSION}-linux-x86_64-bundle"
@@ -362,7 +371,7 @@ build_bundle() {
   write_inner_install_script "${full_dir}/install.sh" "1"
   write_bundle_readme "${full_dir}/README.md" "full-linux-x86_64"
 
-  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 2026-12-03 00:00:00' \
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 2026-12-07 00:00:00' \
     -C "${tmp_stage}" -cf - "arlog-v${ARLOG_VERSION}-linux-x86_64-bundle" \
     | gzip -9 -n > "${OUT_DIR}/${FULL_ARCHIVE}"
 
@@ -373,7 +382,7 @@ build_bundle() {
   write_inner_install_script "${skills_stage}/install.sh" "0"
   write_bundle_readme "${skills_stage}/README.md" "skills-only"
 
-  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 2026-12-03 00:00:00' \
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 2026-12-07 00:00:00' \
     -C "${tmp_stage}" -cf - "agent-skills-v${BUNDLE_VERSION}" \
     | gzip -9 -n > "${OUT_DIR}/${SKILLS_ARCHIVE}"
 
@@ -403,7 +412,6 @@ skills_sz, skills_sha = file_meta(skills_arc)
 inst_sz, inst_sha = file_meta(installer)
 
 skill_stages = {
-    "arlog-ops": "Ledger & Proof Gate",
     "req-analyzer": "Phase 1 · Requirements Brief",
     "jit-spec": "Phase 2 · Technical Spec",
     "spec-implement": "Phase 3 · Fail-Closed Implement",
@@ -518,7 +526,7 @@ assert os.path.getsize(sums_path) <= max_sums, "SHA256SUMS exceeds 8 KiB cap"
 manifest = json.load(open(manifest_path, "r", encoding="utf-8"))
 assert manifest["schema_version"] == 1
 assert len(manifest["artifacts"]) == 3
-assert len(manifest["skills"]) == 6
+assert len(manifest["skills"]) == 5
 
 hex_re = re.compile(r"^[0-9a-f]{64}$")
 for art in manifest["artifacts"]:
@@ -531,7 +539,6 @@ for art in manifest["artifacts"]:
     assert hashlib.sha256(raw).hexdigest() == art["sha256"], f"sha256 mismatch for {fn}"
 
 required_skills = [
-    "arlog-ops",
     "req-analyzer",
     "jit-spec",
     "spec-implement",
@@ -554,6 +561,10 @@ for arc_name, expect_bin in [(full_arc, True), (skills_arc, False)]:
             assert f"{root}/bin/arlog" in joined, f"missing bin/arlog in {arc_name}"
         else:
             assert f"{root}/bin/arlog" not in joined, f"unexpected bin/arlog in {arc_name}"
+        assert not any(
+            n == f"{root}/skills/arlog-ops" or n.startswith(f"{root}/skills/arlog-ops/")
+            for n in names
+        ), f"arlog-ops must not be bundled in {arc_name} (shipped via arlog skill install)"
         for sk in required_skills:
             assert f"{root}/skills/{sk}/SKILL.md" in joined, f"missing skill {sk} in {arc_name}"
 
@@ -634,7 +645,7 @@ PY
   local port
   port="$(cat "${port_file}")"
 
-  # Happy path: full install into sandbox bin + skills dirs
+  # Happy path 1: full install into sandbox bin + skills dirs (arlog binary installs arlog-ops)
   bash "${OUT_DIR}/${INSTALLER_NAME}" \
     --base-url "http://127.0.0.1:${port}" \
     --mode full \
@@ -642,9 +653,24 @@ PY
     --skills-dir "${sandbox}/skills" >/dev/null
 
   [[ -x "${sandbox}/bin/arlog" ]]
+  [[ "$("${sandbox}/bin/arlog" --version)" == "arlog ${ARLOG_VERSION}" ]]
   for sk in "${REQUIRED_SKILLS[@]}"; do
     [[ -f "${sandbox}/skills/${sk}/SKILL.md" ]]
   done
+  [[ -f "${sandbox}/skills/arlog-ops/SKILL.md" ]]
+
+  # Happy path 2: skills-only install (5 workflow skills only; no binary or arlog-ops)
+  bash "${OUT_DIR}/${INSTALLER_NAME}" \
+    --base-url "http://127.0.0.1:${port}" \
+    --mode skills-only \
+    --bin-dir "${sandbox}/skills-only-bin" \
+    --skills-dir "${sandbox}/skills-only" >/dev/null
+
+  [[ ! -e "${sandbox}/skills-only-bin/arlog" ]]
+  for sk in "${REQUIRED_SKILLS[@]}"; do
+    [[ -f "${sandbox}/skills-only/${sk}/SKILL.md" ]]
+  done
+  [[ ! -e "${sandbox}/skills-only/arlog-ops" ]]
 
   # Negative path: tampered archive must fail SHA-256 and leave clean target dirs untouched
   set +e
@@ -660,6 +686,7 @@ PY
     exit 1
   fi
   [[ ! -e "${sandbox}/tamper-bin/arlog" ]]
+  [[ ! -e "${sandbox}/tamper-skills/req-analyzer" ]]
   [[ ! -e "${sandbox}/tamper-skills/arlog-ops" ]]
 
   # Also test via tampered SHA256SUMS directly (valid base-url regex without path)
@@ -707,6 +734,7 @@ PY
     exit 1
   fi
   [[ ! -e "${sandbox}/tamper2-bin/arlog" ]]
+  [[ ! -e "${sandbox}/tamper2-skills/req-analyzer" ]]
   [[ ! -e "${sandbox}/tamper2-skills/arlog-ops" ]]
 
   echo "==> Installer mock-server oracle passed."

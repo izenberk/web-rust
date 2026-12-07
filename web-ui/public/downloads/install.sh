@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verified remote installer for arlog v1.1.2 + Global Agent Skills bundle.
+# Verified remote installer for arlog v1.2.0 + Global Agent Skills bundle.
 # Verifies SHA-256 against SHA256SUMS before extracting or writing any target files.
 set -euo pipefail
 
@@ -8,8 +8,8 @@ MODE="${MODE:-auto}"
 BIN_DIR="${BIN_DIR:-${HOME}/.local/bin}"
 SKILLS_DIR="${SKILLS_DIR:-${HOME}/.gemini/config/skills}"
 
-FULL_ARCHIVE="arlog-v1.1.2-linux-x86_64-bundle.tar.gz"
-SKILLS_ARCHIVE="agent-skills-v1.1.2.tar.gz"
+FULL_ARCHIVE="arlog-v1.2.0-linux-x86_64-bundle.tar.gz"
+SKILLS_ARCHIVE="agent-skills-v1.2.0.tar.gz"
 MAX_SHA256SUMS_BYTES=8192
 MAX_ARCHIVE_BYTES=3145728
 

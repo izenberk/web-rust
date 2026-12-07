@@ -67,27 +67,27 @@ const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
  */
 export const DEFAULT_BUNDLE_MANIFEST: BundleManifest = {
   schema_version: 1,
-  bundle_version: "1.1.2",
-  arlog_version: "1.1.2",
-  generated_utc: "2026-12-03T06:43:41Z",
+  bundle_version: "1.2.0",
+  arlog_version: "1.2.0",
+  generated_utc: "2026-12-07T04:41:57Z",
   artifacts: [
     {
       id: "arlog-bundle-linux-x86_64",
-      filename: "arlog-v1.1.2-linux-x86_64-bundle.tar.gz",
-      url: "/downloads/arlog-v1.1.2-linux-x86_64-bundle.tar.gz",
+      filename: "arlog-v1.2.0-linux-x86_64-bundle.tar.gz",
+      url: "/downloads/arlog-v1.2.0-linux-x86_64-bundle.tar.gz",
       platform: "linux-x86_64 (static-pie)",
       kind: "full_bundle",
-      size_bytes: 1_656_993,
-      sha256: "ac0da0333fc2c481bfe3f8b0aa55382ffc3d1eb056299ed1674eb88d132c0f7a",
+      size_bytes: 1_943_957,
+      sha256: "6fc711f37878ed1d2fa95cfae395dce8aa80899b860681d50736a8b6b9793748",
     },
     {
       id: "agent-skills-portable",
-      filename: "agent-skills-v1.1.2.tar.gz",
-      url: "/downloads/agent-skills-v1.1.2.tar.gz",
+      filename: "agent-skills-v1.2.0.tar.gz",
+      url: "/downloads/agent-skills-v1.2.0.tar.gz",
       platform: "any OS (Linux / macOS / WSL)",
       kind: "skills_only",
-      size_bytes: 15_066,
-      sha256: "2df3024fa3a19c785303a565e31f093737055f22a7ef28b64d990f4cde3b9a46",
+      size_bytes: 11_288,
+      sha256: "c47079475d8782d5de9d8c91b0afc81104d35b103f483af947cbb0b20f38389d",
     },
     {
       id: "arlog-installer-sh",
@@ -96,11 +96,10 @@ export const DEFAULT_BUNDLE_MANIFEST: BundleManifest = {
       platform: "POSIX bash + curl + sha256sum",
       kind: "installer",
       size_bytes: 3_802,
-      sha256: "7c162aa0e5fc2370ed9ad0e2b5aa399a8b712269213326b12146baeb306e7656",
+      sha256: "bab42099f0cab0efec8cfa45c55c6a6cfdd20706abc75b0ed93a59af3ca18b91",
     },
   ],
   skills: [
-    { name: "arlog-ops", stage: "Ledger & Proof Gate", files: 1 },
     { name: "req-analyzer", stage: "Phase 1 · Requirements Brief", files: 1 },
     { name: "jit-spec", stage: "Phase 2 · Technical Spec", files: 2 },
     { name: "spec-implement", stage: "Phase 3 · Fail-Closed Implement", files: 2 },
@@ -113,21 +112,21 @@ export const ARLOG_TRUST_TIERS: readonly TrustTierCard[] = [
   {
     tier: "TIER 1 · AGENT_RECORDED",
     authority: "AI Coding Agent (MCP stdio)",
-    transport: "8 strict JSON-RPC 2.0 MCP tools",
+    transport: "11 strict JSON-RPC 2.0 MCP tools (incl. --read-only audit mode)",
     summary:
-      "Agents read handoff projections, log high-signal rationale and state transitions, run allowlisted OS proofs, and escalate blocking human gates.",
+      "Agents read handoff projections, log high-signal rationale, milestone file_diffs, and state transitions, run allowlisted OS proof suites, inspect audit digests, and escalate blocking human gates.",
     guarantees: [
       "Strict deny_unknown_fields schema validation on every tool call",
       "Cannot self-approve blocking gates, issue proof waivers, or unhalt branches",
-      "Task COMPLETED strictly requires a prior OS-verified Proof(GREEN) seq or Tier-2 waiver",
+      "Task COMPLETED strictly requires fresh prior OS-verified proof/proof_set seq(s) or Tier-2 waiver",
     ],
   },
   {
     tier: "TIER 2 · HUMAN_CLI",
     authority: "Human Engineer (Local Terminal)",
-    transport: "arlog goal / decide / approve / revoke / fork / unhalt / update",
+    transport: "arlog goal / decide / approve / revoke / fork / unhalt / allowlist / session / update",
     summary:
-      "Humans own top-level goals, blocking gate approvals, decision revocations, copy-on-write branch forks, halted-ledger recovery, and checksum-verified CLI self-updates.",
+      "Humans own top-level goals, blocking gate approvals, allowlist governance, session rollover, decision revocations, copy-on-write branch forks, halted-ledger recovery, and checksum-verified CLI self-updates.",
     guarantees: [
       "Explicit CLI boundary separates human authority from autonomous agent execution",
       "Cryptographic BLAKE3 hash chain links every event from GENESIS to branch tip",
@@ -137,13 +136,13 @@ export const ARLOG_TRUST_TIERS: readonly TrustTierCard[] = [
   {
     tier: "OS PROOF SANDBOX",
     authority: "Deny-by-Default Verifier",
-    transport: "arlog_run_proof / arlog prove -- <PROGRAM> [ARGS]",
+    transport: "arlog_run_proof_suite / arlog_run_proof / arlog prove (--suite <N> | -- <PROG>)",
     summary:
-      "Verification executes directly via OS process spawn against .arlog/config.json allowlist rules—never self-reported agent claims.",
+      "Verification executes directly via OS process spawn against .arlog/config.json allowlist and proof_suites rules with pre-/post-execution git state binding.",
     guarantees: [
       "Forbids shell wrappers (sh, bash, zsh, env, xargs, pwsh, cmd) at binary level",
-      "Records exit code, RED/GREEN stage, and bounded <= 16 KiB redacted output snippet",
-      "Hot-reloads .arlog/config.json before every MCP call with zero daemon state",
+      "Fails closed with STALE_PROOF if tracked/untracked files or HEAD change after or during proof execution",
+      "Records exit code, RED/GREEN stage, GitStateBinding, and bounded <= 16 KiB redacted output snippet",
     ],
   },
 ];
@@ -151,13 +150,13 @@ export const ARLOG_TRUST_TIERS: readonly TrustTierCard[] = [
 export const ARLOG_SKILL_DETAILS: readonly SkillDetailCard[] = [
   {
     name: "arlog-ops",
-    stage: "CROSS-CUTTING · LEDGER ADAPTER",
-    role: "Single source of truth for interacting with an active arlog v1.1 execution ledger via MCP-first or CLI fallback.",
-    triggers: "Session start handoff, frozen briefs, locked specs, OS proof gates, blocking human escalations, session end.",
+    stage: "BUILT INTO ARLOG v1.2 · LEDGER ADAPTER",
+    role: "Single source of truth for interacting with an active arlog v1.2 execution ledger via MCP-first or CLI fallback; installed directly via `arlog skill install`.",
+    triggers: "Session start handoff, frozen briefs, locked specs, milestone file_diffs, OS proof suites, blocking human escalations, session end.",
     invariants: [
-      "Silent pre-flight no-op when no .arlog/ ledger or MCP tool is active",
-      "Enforces Tier-1 vs Tier-2 authority boundaries and Halt Safety",
-      "Non-negotiable Verification Gate: no COMPLETED status without Proof(GREEN) seq",
+      "Ships directly inside the arlog v1.2 binary (`arlog skill print` / `arlog skill install --gemini|--claude|--codex|--project|--dir`)",
+      "Enforces Tier-1 vs Tier-2 authority boundaries, Halt Safety, and Git-bound STALE_PROOF freshness",
+      "Non-negotiable Verification Gate: no COMPLETED status without fresh Proof(GREEN) proof/proof_set seq(s)",
     ],
   },
   {
@@ -220,9 +219,9 @@ export const ARLOG_SKILL_DETAILS: readonly SkillDetailCard[] = [
 export const ARLOG_QUICKSTART_STEPS: readonly QuickStartCommand[] = [
   {
     step: "01",
-    title: "Initialize workspace ledger & MCP config",
-    command: "arlog init",
-    note: "Creates .arlog/ (BLAKE3 hash-chained ledger + config.json) and bootstraps .mcp.json for stdio MCP clients.",
+    title: "Initialize workspace ledger & install built-in arlog-ops skill",
+    command: "arlog init && arlog skill install --gemini --force",
+    note: "Creates .arlog/ + .mcp.json and installs the embedded arlog-ops skill (also supports --claude, --codex, --project, or --dir).",
   },
   {
     step: "02",
@@ -232,15 +231,15 @@ export const ARLOG_QUICKSTART_STEPS: readonly QuickStartCommand[] = [
   },
   {
     step: "03",
-    title: "Verify chain integrity, inspect handoff & export report",
-    command: "arlog verify && arlog status --handoff && arlog report --write",
-    note: "Replays BLAKE3 chain from GENESIS, emits <= 16 KiB YAML handoff, and writes full Markdown session.md.",
+    title: "Verify chain integrity, inspect stats/handoff & export report",
+    command: "arlog verify && arlog stats && arlog status --handoff && arlog report --write",
+    note: "Replays BLAKE3 chain from GENESIS, checks ledger health, emits <= 16 KiB YAML handoff, and writes session.md.",
   },
   {
     step: "04",
-    title: "Record an OS-verified proof (after allowlisting binary in .arlog/config.json)",
-    command: "arlog prove --task slice-07 -- cargo test --workspace",
-    note: "Spawns the allowlisted binary directly (zero shell wrappers) and commits Proof(GREEN) with verified_by_os: true.",
+    title: "Record an OS-verified proof or named proof suite",
+    command: "arlog prove --task slice-11 -- cargo test --workspace",
+    note: "Spawns the allowlisted binary directly with pre-/post-execution GitStateBinding (STALE_PROOF guard) and verified_by_os: true.",
   },
 ];
 
