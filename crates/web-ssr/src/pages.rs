@@ -132,9 +132,9 @@ pub fn render_home(cache: &SiteCache, origin: &str) -> String {
 
         // Card 2: arlog flagship
         h.raw("    <article class=\"card\">\n");
-        h.raw("      <div class=\"card-kicker mono\">FLAGSHIP TOOL · v1.2.0</div>\n");
+        h.raw("      <div class=\"card-kicker mono\">FLAGSHIP TOOL · v1.3.0</div>\n");
         h.raw("      <h2 class=\"card-heading\">arlog Execution Ledger</h2>\n");
-        h.raw("      <p class=\"card-copy\">Local-first BLAKE3 hash-chained ledger with Tier-1 MCP vs. Tier-2 CLI authority, git-bound stale-proof guards, and a built-in arlog-ops skill.</p>\n");
+        h.raw("      <p class=\"card-copy\">Local-first BLAKE3 hash-chained ledger with multi-agent orchestration modes, single-writer claims, Step Contract audits, git-bound stale-proof guards, and a built-in arlog-ops skill.</p>\n");
         h.raw("      <div class=\"card-foot\">\n");
         h.raw("        <a class=\"text-link\" href=\"/tools/arlog\">Explore arlog &rarr;</a>\n");
         h.raw("      </div>\n");
@@ -358,7 +358,7 @@ pub fn render_tools_index(cache: &SiteCache, origin: &str) -> String {
     let canonical = format!("{origin}/tools");
     let meta = PageMeta {
         title: "Tools & Environment — izenberk",
-        description: "Custom developer tooling (arlog v1.2.0 execution ledger with built-in arlog-ops skill, 5-stage Global Agent Skills, Mission Control architecture) and production Linux/Rust environment.",
+        description: "Custom developer tooling (arlog v1.3.0 execution ledger & orchestration upgrade with built-in arlog-ops skill, 5-stage Global Agent Skills, Mission Control architecture) and production Linux/Rust environment.",
         canonical_url: &canonical,
         og_type: "website",
         active_nav: NavSection::Tools,
@@ -372,7 +372,7 @@ pub fn render_tools_index(cache: &SiteCache, origin: &str) -> String {
         h.raw("  <h1 class=\"page-title\">Tools &amp; My Env</h1>\n");
         h.raw("  <p class=\"page-subtitle\">Verifiable AI engineering tools, portable agent workflows, and the exact single-binary Linux VPS stack running this platform.</p>\n");
         h.raw("  <div class=\"cta-row\">\n");
-        h.raw("    <a class=\"btn btn-primary\" href=\"/tools/arlog\">Download arlog v1.2.0 &rarr;</a>\n");
+        h.raw("    <a class=\"btn btn-primary\" href=\"/tools/arlog\">Download arlog v1.3.0 &rarr;</a>\n");
         h.raw("    <a class=\"btn btn-secondary\" href=\"/tools/arlog#all-variations\">All Platforms &amp; Checksums</a>\n");
         h.raw("  </div>\n");
         h.raw("</section>\n");

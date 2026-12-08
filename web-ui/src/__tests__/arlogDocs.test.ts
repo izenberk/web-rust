@@ -145,6 +145,24 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
     const auditMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "arlog_get_audit_digest");
     expect(auditMatches.length).toBeGreaterThan(0);
 
+    const autonomousMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "master_autonomous");
+    expect(autonomousMatches.length).toBeGreaterThan(0);
+
+    const modeMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "arlog mode");
+    expect(modeMatches.length).toBeGreaterThan(0);
+
+    const claimMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "arlog claim");
+    expect(claimMatches.length).toBeGreaterThan(0);
+
+    const selfAuditMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "SELF_AUDIT_FORBIDDEN");
+    expect(selfAuditMatches.length).toBeGreaterThan(0);
+
+    const roleAuditorMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "--role auditor");
+    expect(roleAuditorMatches.length).toBeGreaterThan(0);
+
+    const specLockedMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "SPEC_LOCKED");
+    expect(specLockedMatches.length).toBeGreaterThan(0);
+
     const xssMatches = filterDocEntries(
       TOOL_DOC_ENTRIES,
       "arlog",

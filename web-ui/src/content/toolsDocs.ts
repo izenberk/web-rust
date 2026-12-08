@@ -36,8 +36,8 @@ export const DOCS_SECTIONS: readonly DocsSectionMeta[] = [
     id: "arlog",
     path: "/docs/arlog",
     code: "DOC_01",
-    label: "arlog v1.2 CLI & MCP",
-    description: "CLI reference (skill print/install, stats, allowlist, proof suites, --tz), 11 stdio JSON-RPC 2.0 MCP tools (incl. --read-only audit mode), STALE_PROOF guard, and BLAKE3 integrity.",
+    label: "arlog v1.3 CLI & MCP",
+    description: "Orchestration upgrade (arlog mode, single-writer claims, Step Contracts, distinct-actor audit & --role), task-scoped handoffs, 11 stdio MCP tools, STALE_PROOF guard, and BLAKE3 integrity.",
   },
   {
     id: "skills",
@@ -56,27 +56,32 @@ export const DOCS_SECTIONS: readonly DocsSectionMeta[] = [
 ];
 
 export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
-  // ===================== SECTION 1: ARLOG v1.2 CLI & MCP =====================
+  // ===================== SECTION 1: ARLOG v1.3 CLI & MCP =====================
   {
     id: "arlog-cli-read-proof",
     section: "arlog",
     code: "ARLOG_01",
-    title: "CLI Reference — Read, Stats, Skill, Report & OS-Verified Proofs",
+    title: "CLI Reference — Read, Task Handoff, Stats, Skill, Report & OS Proofs",
     badge: "SAFE FOR AGENTS & HUMANS",
     summary:
-      "Read-only projections, ledger telemetry stats, built-in arlog-ops skill distribution, Markdown reports, BLAKE3 chain verification, deterministic replay, and deny-by-default OS proof/suite execution. Global flags: --workspace <PATH>, --branch <NAME>, and --tz <OFFSET> (--branch/--tz rejected on init/update/skill).",
-    tags: ["CLI", "status", "stats", "skill", "report", "md", "verify", "prove", "suite", "replay", "tail", "--tz", "timezone"],
+      "Read-only task-scoped and branch projections, ledger telemetry stats, built-in slim arlog-ops skill + CLI ref distribution, Markdown reports, BLAKE3 chain verification, deterministic replay, and deny-by-default OS proof/suite execution. Global flags: --workspace <PATH>, --branch <NAME>, and --tz <OFFSET> (--branch/--tz rejected on init/update/skill; --branch rejected on allowlist and mode set).",
+    tags: ["CLI", "status", "--task", "stats", "skill", "report", "md", "verify", "prove", "suite", "replay", "tail", "--tz", "timezone"],
     tableHeaders: ["Command", "Purpose", "Key Flags / Behavior"],
     tableRows: [
       {
+        col1: "arlog status --task <T> [--max-bytes 512..=8192]",
+        col2: "Emit <= 2 KiB task-scoped YAML handoff or JSON TaskContextPacket",
+        col3: "Includes orchestration mode, phase, claim holder, audit rounds, spec_path, depends_on, and lineage",
+      },
+      {
         col1: "arlog status --handoff",
-        col2: "Emit <= 16 KiB YAML A2A handoff projection or JSON state",
+        col2: "Emit <= 16 KiB YAML A2A branch handoff projection or JSON state",
         col3: "[--tail 0..=100] [--all] | [--json] (--all includes archived completed/cancelled tasks)",
       },
       {
         col1: "arlog report (alias: arlog md)",
         col2: "Render full-fidelity Markdown report or atomically write branch session.md",
-        col3: "[-w|--write] [--stdout] [--summary|--no-proof-output|--expand-proofs]",
+        col3: "[-w|--write] [--stdout] [--summary|--no-proof-output|--expand-proofs]; includes mode, grant, phases & lineage",
       },
       {
         col1: "arlog stats [--json]",
@@ -94,9 +99,9 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
         col3: "[--allow-red] permits recording RED reproduction without exit 3",
       },
       {
-        col1: "arlog skill print | install",
-        col2: "Print or install the built-in arlog-ops SKILL.md directly from the arlog binary",
-        col3: "install (--dir <PATH> | --project | --claude | --codex | --gemini) [--force]",
+        col1: "arlog skill print [--cli-ref] | install",
+        col2: "Print or atomically install embedded arlog-ops/SKILL.md + references/cli.md",
+        col3: "install (--dir <PATH> | --project | --claude | --codex | --gemini) [--force] with symlink rejection",
       },
       {
         col1: "arlog tail -n 20",
@@ -114,13 +119,23 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     id: "arlog-cli-tier2",
     section: "arlog",
     code: "ARLOG_02",
-    title: "CLI Reference — Tier-2 HumanCli Authority Commands",
+    title: "CLI Reference — Tier-2 HumanCli Governance, Mode & Claim Commands",
     badge: "HUMAN-INITIATED ONLY",
     summary:
       "Mutating governance commands reserved strictly for human operators in the local terminal. AI agents must request authorization via arlog_request_human rather than invoking these unilaterally.",
-    tags: ["Tier-2", "HumanCli", "goal", "approve", "decide", "revoke", "fork", "unhalt", "allowlist", "session", "update"],
+    tags: ["Tier-2", "HumanCli", "arlog mode", "arlog claim", "master_autonomous", "master_supervised", "goal", "approve", "decide", "revoke", "fork", "unhalt", "allowlist", "session", "update"],
     tableHeaders: ["Command", "Governance Action", "Authority Boundary"],
     tableRows: [
+      {
+        col1: "arlog mode show | set | grant | revoke-grant",
+        col2: "Configure orchestration mode, audit/budget bounds, and branch autonomous run grants",
+        col3: "set <human_manual|master_supervised|master_autonomous> [--max-audit-rounds 1..=10] [--autonomous-max-tasks 1..=20]; grant --tasks 1..=20",
+      },
+      {
+        col1: "arlog claim <T> [--release | --reclaim --reason <R>]",
+        col2: "Acquire, release, or forcibly reclaim the single-writer task claim on the active branch",
+        col3: "Max 1 active mutating claim per branch; unauthorized edits fail closed with TASK_CLAIM_VIOLATION",
+      },
       {
         col1: "arlog init [--preset rust|node|go|python]",
         col2: "Bootstrap .arlog/ ledger, config.json, and .mcp.json",
@@ -134,7 +149,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
       {
         col1: "arlog session new [--carry-open]",
         col2: "Roll over to a fresh session boundary cleanly",
-        col3: "Optional --carry-open preserves unfinished tasks across sessions",
+        col3: "--carry-open preserves unfinished tasks, task_class, step_contract & pointers without stale claims or old grants",
       },
       {
         col1: 'arlog goal "<TEXT>" | --clear',
@@ -143,8 +158,8 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
       },
       {
         col1: "arlog approve (--req ID | --task T)",
-        col2: "Resolve a pending blocking AUTHORIZE / ESCALATE gate",
-        col3: "Unblocks agent workflow after human review",
+        col2: "Resolve pending blocking gates (spec-lock gates and audit circuit-breaker ESCALATE gates)",
+        col3: "Unblocks workflow and resets remediation window on audit circuit-breaker approval",
       },
       {
         col1: "arlog decide ... [--waive-proof]",
@@ -177,22 +192,22 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     id: "arlog-mcp-tools",
     section: "arlog",
     code: "ARLOG_03",
-    title: "MCP v1.2 Server (arlog v1.2.0) — 11 Daemonless stdio JSON-RPC Tools",
-    badge: "TIER-1 + READ-ONLY AUDIT",
+    title: "MCP v1.3 Server (arlog v1.3.0) — 11 stdio JSON-RPC Tools & --role Enforcement",
+    badge: "TIER-1 + ROLE-SCOPED AUDIT",
     summary:
-      "Run via `arlog mcp [--read-only]` (configured in .mcp.json). Enforces additionalProperties: false, <= 128 B identifiers, <= 65,536 B max event size, <= 16,384 B proof output snippet, git-bound STALE_PROOF checks, and hot-reloads .arlog/config.json on every call. `--read-only` exposes only the 6 read/audit tools.",
-    tags: ["MCP", "JSON-RPC", "arlog_run_proof", "arlog_run_proof_suite", "arlog_get_audit_digest", "arlog_get_proof_detail", "arlog_get_state", "arlog_append_event", "STALE_PROOF"],
+      "Run via `arlog mcp [--read-only | --role <orchestrator|architect|implementer|auditor>] [--default-actor <N>] [--model-id <M>]`. Enforces additionalProperties: false, <= 128 B identifiers, <= 65,536 B max event size, <= 16,384 B proof output snippet, git-bound STALE_PROOF checks, and hot-reloads .arlog/config.json on every call. `--read-only` exposes 6 read/audit tools; `--role auditor` exposes those 6 + verdict-only `arlog_append_event`.",
+    tags: ["MCP", "JSON-RPC", "--role auditor", "ROLE_VIOLATION", "arlog_run_proof", "arlog_run_proof_suite", "arlog_get_audit_digest", "arlog_get_proof_detail", "arlog_get_state", "arlog_append_event", "STALE_PROOF"],
     tableHeaders: ["MCP Tool", "Required / Key Parameters", "Contract & Guardrail"],
     tableRows: [
       {
         col1: "arlog_get_state",
-        col2: "branch?, format? ('handoff'|'json'), tail_limit? (0..=100)",
-        col3: "Returns compact <= 16 KiB YAML handoff (default) or full JSON (read-only safe)",
+        col2: "branch?, task?, max_bytes? (512..=8192), format? ('handoff'|'json'), tail_limit? (0..=100)",
+        col3: "Returns <= 2 KiB task packet (with task) or <= 16 KiB branch YAML/JSON (read-only & auditor safe)",
       },
       {
         col1: "arlog_verify_chain",
         col2: "branch?",
-        col3: "Verifies BLAKE3 chain from GENESIS -> { branch, verified, verified_events } (read-only safe)",
+        col3: "Verifies BLAKE3 chain from GENESIS -> { branch, verified, verified_events } (read-only & auditor safe)",
       },
       {
         col1: "arlog_get_audit_digest",
@@ -206,8 +221,8 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
       },
       {
         col1: "arlog_append_event",
-        col2: "type ('rationale'|'tool_call'|'file_diff'|'state_update'), payload",
-        col3: "COMPLETED requires fresh proof / proof_set / human_waiver; CANCELLED requires note; artifacts cap 32",
+        col2: "type ('rationale'|'tool_call'|'file_diff'|'state_update'), payload, actor?, model_id?",
+        col3: "Supports claim, pointers, task_class, step_contract, phase (SPEC_LOCKED/IMPLEMENTED/AUDITED), and verdict-only audit_verdict",
       },
       {
         col1: "arlog_run_proof",
@@ -232,29 +247,56 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
       {
         col1: "arlog_get_recent_events",
         col2: "branch?, limit? (1..=1000), since_seq?",
-        col3: "Streams structured delta events for auditing or handoff reconstruction (read-only safe)",
+        col3: "Streams structured delta events for auditing or handoff reconstruction (read-only & auditor safe)",
       },
       {
         col1: "arlog_get_branch_state",
         col2: "branch?, switch? (default false)",
-        col3: "In-memory branch switch without mutating .arlog/HEAD (read-only safe)",
+        col3: "In-memory branch switch without mutating .arlog/HEAD (read-only & auditor safe)",
       },
     ],
   },
   {
-    id: "arlog-allowlist-exit-codes",
+    id: "arlog-orchestration-governance",
     section: "arlog",
     code: "ARLOG_04",
+    title: "Orchestration Modes, Step Contracts & Distinct-Actor Audit Circuit Breaker (v1.3)",
+    badge: "MULTI-AGENT GOVERNANCE",
+    summary:
+      "arlog v1.3.0 enforces fail-closed multi-agent choreography directly in the ledger: single-writer claims prevent conflicting writers, Step Contracts gate every feature task through SPEC_LOCKED → IMPLEMENTED → AUDITED → COMPLETED, and distinct-actor audits with a circuit breaker prevent self-approval or infinite retry loops.",
+    tags: ["orchestration", "master_autonomous", "master_supervised", "human_manual", "SPEC_LOCKED", "IMPLEMENTED", "AUDITED", "SELF_AUDIT_FORBIDDEN", "TASK_CLAIM_VIOLATION", "AUTONOMOUS_BUDGET_EXHAUSTED", "--role auditor", "circuit breaker"],
+    bullets: [
+      "Modes: human_manual (opt-in step_contract: true), master_supervised (feature tasks require Tier-2 spec-lock approval + Proof(GREEN) + distinct-actor PASS), and master_autonomous (bounded Tier-2 run grant failing closed at N + 1 with AUTONOMOUS_BUDGET_EXHAUSTED).",
+      "Single-Writer Claims: max 1 active mutating claim per branch; phase handoffs (SPEC_LOCKED / IMPLEMENTED) and terminal COMPLETED / CANCELLED auto-release claims; unauthorized mutations fail closed with TASK_CLAIM_VIOLATION.",
+      "Distinct-Actor Audit & Circuit Breaker: core rejects self-audits (SELF_AUDIT_FORBIDDEN). Each NEEDS_REMEDIATION rolls back to SPEC_LOCKED (requiring fresh post-rollback Proof(GREEN)); hitting max_audit_rounds (default 3, 1..=10) auto-blocks with an ESCALATE gate until Tier-2 arlog approve --task <T>.",
+      "Process-Level Role Isolation: start specialized agents with arlog mcp --role <orchestrator|architect|implementer|auditor> so unauthorized tool or phase transitions fail closed with ROLE_VIOLATION.",
+    ],
+    snippetTitle: "Arm master_autonomous & Configure Role-Scoped Auditor",
+    snippet: `# 1. Tier-2 Human: enable master_autonomous and issue a bounded run grant
+arlog mode set master_autonomous --max-audit-rounds 3 --autonomous-max-tasks 5
+arlog mode grant --tasks 2 --rationale "Approve 2-task autonomous feature slice"
+arlog mode show
+
+# 2. Inspect compact <= 2 KiB task-scoped handoff & lineage
+arlog status --task my-feature-slice --max-bytes 2048
+
+# 3. Run an independent process-isolated auditor MCP server
+arlog mcp --role auditor --default-actor redteam-auditor`,
+  },
+  {
+    id: "arlog-allowlist-exit-codes",
+    section: "arlog",
+    code: "ARLOG_05",
     title: "Proof Allowlist, Stale-Proof Guard, Display Timezone & Exit Codes",
     badge: "DENY-BY-DEFAULT",
     summary:
-      "Proof execution blocks shell wrappers (sh, bash, zsh, dash, fish, env, xargs, cmd, pwsh) and captures git HEAD + BLAKE3 working-tree digest before and after each proof so post-proof edits fail closed with STALE_PROOF. Configure direct binaries, proof_suites, and display_tz in .arlog/config.json.",
+      "Proof execution blocks shell wrappers (sh, bash, zsh, dash, fish, env, xargs, cmd, pwsh) and captures git HEAD + BLAKE3 working-tree digest before and after each proof so post-proof edits, mid-run mutations, or digest truncations fail closed with STALE_PROOF. Configure direct binaries, proof_suites, orchestration bounds, and display_tz in .arlog/config.json.",
     tags: ["config.json", "allowlist", "proof_suites", "STALE_PROOF", "display_tz", "ARLOG_TZ", "--tz", "exit codes", "security", "sandbox"],
     bullets: [
-      "Stale-Proof Guard (v1.2): finish ALL repository edits before running final proofs; post-proof or mid-run workspace mutations fail closed with STALE_PROOF unless waived via Tier-2 CLI.",
+      "Stale-Proof Guard: finish ALL repository edits before running final proofs; post-proof edits, mid-run mutations, or truncated working-tree digests fail closed with STALE_PROOF unless waived via Tier-2 CLI.",
       "Display Timezone: ledger events stay canonical UTC; set --tz +07:00, ARLOG_TZ=+07:00, or display_tz in .arlog/config.json for local display.",
       "Exit 0 — Success (Proof(GREEN), prove --allow-red on RED, or clean MCP EOF).",
-      "Exit 1 — Runtime/I/O error, lock timeout, allowlist denial, STALE_PROOF, workspace git unavailable, or domain failure.",
+      "Exit 1 — Runtime/I/O error, lock timeout, allowlist denial, STALE_PROOF, claim/step-contract/role/budget violation, workspace git unavailable, or domain failure.",
       "Exit 2 — CLI usage error, invalid flags/identifiers/timezone, or ambiguous approve --task.",
       "Exit 3 — Integrity failure (BLAKE3 mismatch, corrupt log, halted branch) or Proof(RED) without --allow-red.",
     ],
@@ -347,7 +389,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     tags: ["install", "skills", "global", "antigravity", "codex", "claude"],
     bullets: [
       "Default install target: ~/.gemini/config/skills/<skill-name>/SKILL.md (override with --skills-dir).",
-      "5 workflow skills ship via agent-skills-v1.2.0.tar.gz across Linux, macOS, and WSL; arlog-ops ships inside the arlog binary via `arlog skill install`.",
+      "5 workflow skills ship via agent-skills-v1.3.0.tar.gz across Linux, macOS, and WSL; arlog-ops (SKILL.md + references/cli.md) ships inside the arlog binary via `arlog skill install`.",
       "Remove shadowed repo-local .agents/skills/ copies once global skills are installed so updates propagate everywhere.",
     ],
     snippetTitle: "Install Global Workflow Skills & Built-In arlog-ops",
@@ -357,7 +399,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
 # Portable workflow skills-only install (macOS / ARM64 / custom agents dir)
 ./install.sh --skills-only --skills-dir "$HOME/.agents/skills"
 
-# Install arlog-ops directly from arlog v1.2.0 (--gemini | --claude | --codex | --project | --dir)
+# Install arlog-ops (SKILL.md + references/cli.md) directly from arlog v1.3.0
 arlog skill install --gemini --force`,
   },
 
@@ -429,7 +471,7 @@ arlog skill install --gemini --force`,
     snippet: `# Run full repository quality gates (bundle verify + TS + Rust + deploy tests)
 ./scripts/quality-gates.sh
 
-# Refresh packaged arlog v1.2.0 + workflow skills bundle after updating tools
+# Refresh packaged arlog v1.3.0 + workflow skills bundle after updating tools
 bash scripts/package-arlog-bundle.sh --build
 
 # Pull and atomically swap latest verified release on VPS (with rollback backup)
