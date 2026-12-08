@@ -60,7 +60,7 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
   it("keeps DEFAULT_BUNDLE_MANIFEST in exact SHA-256 & byte-size parity with public/downloads/manifest.json", () => {
     const parsed = parseBundleManifest(committedManifest as unknown);
     expect(parsed).not.toBeNull();
-    expect(parsed?.arlog_version).toBe("1.2.0");
+    expect(parsed?.arlog_version).toBe("1.3.0");
     expect(parsed?.arlog_version).toBe(DEFAULT_BUNDLE_MANIFEST.arlog_version);
     expect(parsed?.artifacts).toEqual(DEFAULT_BUNDLE_MANIFEST.artifacts);
     expect(parsed?.skills).toEqual(DEFAULT_BUNDLE_MANIFEST.skills);

@@ -22,7 +22,7 @@ pub struct DownloadVariation {
     pub is_primary_default: bool,
 }
 
-/// Returns the default verified `arlog v1.2.0` download variations backed by `/downloads/*`.
+/// Returns the default verified `arlog v1.3.0` download variations backed by `/downloads/*`.
 #[must_use]
 pub fn default_arlog_variations() -> Vec<DownloadVariation> {
     vec![
@@ -32,12 +32,12 @@ pub fn default_arlog_variations() -> Vec<DownloadVariation> {
             os_label: "Linux x86_64 (incl. WSL)".to_owned(),
             badge: "FULL BUNDLE · NATIVE STATIC BINARY".to_owned(),
             title: "Download for Linux x86_64".to_owned(),
-            subtitle: "Includes arlog v1.2.0 static-pie binary (with built-in arlog-ops skill) + 5 Workflow Agent Skills + local installer."
+            subtitle: "Includes arlog v1.3.0 static-pie binary (with built-in arlog-ops skill) + 5 Workflow Agent Skills + local installer."
                 .to_owned(),
-            filename: "arlog-v1.2.0-linux-x86_64-bundle.tar.gz".to_owned(),
-            url: "/downloads/arlog-v1.2.0-linux-x86_64-bundle.tar.gz".to_owned(),
-            size_label: "1.85 MiB".to_owned(),
-            sha256: "6fc711f37878ed1d2fa95cfae395dce8aa80899b860681d50736a8b6b9793748".to_owned(),
+            filename: "arlog-v1.3.0-linux-x86_64-bundle.tar.gz".to_owned(),
+            url: "/downloads/arlog-v1.3.0-linux-x86_64-bundle.tar.gz".to_owned(),
+            size_label: "2.07 MiB".to_owned(),
+            sha256: "af780e9770aa31d11c0d28d73b195e654a0d2802e78e5cc6defa214356d3c9b8".to_owned(),
             is_primary_default: true,
         },
         DownloadVariation {
@@ -48,10 +48,10 @@ pub fn default_arlog_variations() -> Vec<DownloadVariation> {
             title: "Download Workflow Skills (Portable)".to_owned(),
             subtitle: "5 Global Workflow Skills (req-analyzer, jit-spec, spec-implement, redteam-review, session-handoff). Install arlog-ops directly from arlog via 'arlog skill install'. Native macOS/Windows arlog binaries coming soon — build from source or run via WSL."
                 .to_owned(),
-            filename: "agent-skills-v1.2.0.tar.gz".to_owned(),
-            url: "/downloads/agent-skills-v1.2.0.tar.gz".to_owned(),
+            filename: "agent-skills-v1.3.0.tar.gz".to_owned(),
+            url: "/downloads/agent-skills-v1.3.0.tar.gz".to_owned(),
             size_label: "11.0 KiB".to_owned(),
-            sha256: "c47079475d8782d5de9d8c91b0afc81104d35b103f483af947cbb0b20f38389d".to_owned(),
+            sha256: "8d0a2ac48e6653dc04eea86838d34a6e567707387d8f9f4bc30777019bdb899f".to_owned(),
             is_primary_default: false,
         },
         DownloadVariation {
@@ -65,7 +65,7 @@ pub fn default_arlog_variations() -> Vec<DownloadVariation> {
             filename: "install.sh".to_owned(),
             url: "/downloads/install.sh".to_owned(),
             size_label: "3.7 KiB".to_owned(),
-            sha256: "bab42099f0cab0efec8cfa45c55c6a6cfdd20706abc75b0ed93a59af3ca18b91".to_owned(),
+            sha256: "4ab9975dc7752d9fb31674562d2b52adb9a4084d4baca6602ef16c85601ac571".to_owned(),
             is_primary_default: false,
         },
     ]
