@@ -97,8 +97,8 @@ fn arlog_tool_page_renders_dbeaver_download_hero_and_variations() {
     );
     assert!(html.contains("data-dl-platform=\"linux-x64\""));
     assert!(html.contains("data-dl-platform=\"portable\""));
-    assert!(html.contains("/downloads/arlog-v1.3.0-linux-x86_64-bundle.tar.gz"));
-    assert!(html.contains("/downloads/agent-skills-v1.3.0.tar.gz"));
+    assert!(html.contains("/downloads/arlog-v1.3.1-linux-x86_64-bundle.tar.gz"));
+    assert!(html.contains("/downloads/agent-skills-v1.3.1.tar.gz"));
     assert!(html.contains("/downloads/install.sh"));
     assert!(html.contains("/downloads/SHA256SUMS"));
 

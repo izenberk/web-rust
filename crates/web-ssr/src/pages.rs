@@ -22,7 +22,7 @@ pub struct DownloadVariation {
     pub is_primary_default: bool,
 }
 
-/// Returns the default verified `arlog v1.3.0` download variations backed by `/downloads/*`.
+/// Returns the default verified `arlog v1.3.1` download variations backed by `/downloads/*`.
 #[must_use]
 pub fn default_arlog_variations() -> Vec<DownloadVariation> {
     vec![
@@ -32,12 +32,12 @@ pub fn default_arlog_variations() -> Vec<DownloadVariation> {
             os_label: "Linux x86_64 (incl. WSL)".to_owned(),
             badge: "FULL BUNDLE · NATIVE STATIC BINARY".to_owned(),
             title: "Download for Linux x86_64".to_owned(),
-            subtitle: "Includes arlog v1.3.0 static-pie binary (with built-in arlog-ops skill) + 5 Workflow Agent Skills + local installer."
+            subtitle: "Includes arlog v1.3.1 static-pie binary (with built-in arlog-ops v1.3.1 skill) + 5 Workflow Agent Skills + local installer."
                 .to_owned(),
-            filename: "arlog-v1.3.0-linux-x86_64-bundle.tar.gz".to_owned(),
-            url: "/downloads/arlog-v1.3.0-linux-x86_64-bundle.tar.gz".to_owned(),
-            size_label: "2.07 MiB".to_owned(),
-            sha256: "af780e9770aa31d11c0d28d73b195e654a0d2802e78e5cc6defa214356d3c9b8".to_owned(),
+            filename: "arlog-v1.3.1-linux-x86_64-bundle.tar.gz".to_owned(),
+            url: "/downloads/arlog-v1.3.1-linux-x86_64-bundle.tar.gz".to_owned(),
+            size_label: "2.11 MiB".to_owned(),
+            sha256: "a029497db5922268a87585e19aea9b0308d60289151434f9d51eb446e989a607".to_owned(),
             is_primary_default: true,
         },
         DownloadVariation {
@@ -48,10 +48,10 @@ pub fn default_arlog_variations() -> Vec<DownloadVariation> {
             title: "Download Workflow Skills (Portable)".to_owned(),
             subtitle: "5 Global Workflow Skills (req-analyzer, jit-spec, spec-implement, redteam-review, session-handoff). Install arlog-ops directly from arlog via 'arlog skill install'. Native macOS/Windows arlog binaries coming soon — build from source or run via WSL."
                 .to_owned(),
-            filename: "agent-skills-v1.3.0.tar.gz".to_owned(),
-            url: "/downloads/agent-skills-v1.3.0.tar.gz".to_owned(),
+            filename: "agent-skills-v1.3.1.tar.gz".to_owned(),
+            url: "/downloads/agent-skills-v1.3.1.tar.gz".to_owned(),
             size_label: "11.0 KiB".to_owned(),
-            sha256: "8d0a2ac48e6653dc04eea86838d34a6e567707387d8f9f4bc30777019bdb899f".to_owned(),
+            sha256: "12f70bd8ecb81d1beaa39773d52388f1a0d4b1d15c602e9bdf16618d729d3fae".to_owned(),
             is_primary_default: false,
         },
         DownloadVariation {
@@ -65,7 +65,7 @@ pub fn default_arlog_variations() -> Vec<DownloadVariation> {
             filename: "install.sh".to_owned(),
             url: "/downloads/install.sh".to_owned(),
             size_label: "3.7 KiB".to_owned(),
-            sha256: "4ab9975dc7752d9fb31674562d2b52adb9a4084d4baca6602ef16c85601ac571".to_owned(),
+            sha256: "3483e2b1d534a0a46aa0c0d0b1f8fad13b003c531b4dc39edf66d410aa939782".to_owned(),
             is_primary_default: false,
         },
     ]
@@ -132,9 +132,9 @@ pub fn render_home(cache: &SiteCache, origin: &str) -> String {
 
         // Card 2: arlog flagship
         h.raw("    <article class=\"card\">\n");
-        h.raw("      <div class=\"card-kicker mono\">FLAGSHIP TOOL · v1.3.0</div>\n");
+        h.raw("      <div class=\"card-kicker mono\">FLAGSHIP TOOL · v1.3.1</div>\n");
         h.raw("      <h2 class=\"card-heading\">arlog Execution Ledger</h2>\n");
-        h.raw("      <p class=\"card-copy\">Local-first BLAKE3 hash-chained ledger with multi-agent orchestration modes, single-writer claims, Step Contract audits, git-bound stale-proof guards, and a built-in arlog-ops skill.</p>\n");
+        h.raw("      <p class=\"card-copy\">Local-first BLAKE3 hash-chained ledger with 12 MCP tools, multi-agent orchestration modes, single-writer claims, Step Contract audits, git-bound stale-proof guards, and a built-in arlog-ops v1.3.1 skill.</p>\n");
         h.raw("      <div class=\"card-foot\">\n");
         h.raw("        <a class=\"text-link\" href=\"/tools/arlog\">Explore arlog &rarr;</a>\n");
         h.raw("      </div>\n");
@@ -358,7 +358,7 @@ pub fn render_tools_index(cache: &SiteCache, origin: &str) -> String {
     let canonical = format!("{origin}/tools");
     let meta = PageMeta {
         title: "Tools & Environment — izenberk",
-        description: "Custom developer tooling (arlog v1.3.0 execution ledger & orchestration upgrade with built-in arlog-ops skill, 5-stage Global Agent Skills, Mission Control architecture) and production Linux/Rust environment.",
+        description: "Custom developer tooling (arlog v1.3.1 execution ledger & multi-role MCP orchestration with built-in arlog-ops v1.3.1 skill, 5-stage Global Agent Skills, Mission Control architecture) and production Linux/Rust environment.",
         canonical_url: &canonical,
         og_type: "website",
         active_nav: NavSection::Tools,
@@ -372,7 +372,7 @@ pub fn render_tools_index(cache: &SiteCache, origin: &str) -> String {
         h.raw("  <h1 class=\"page-title\">Tools &amp; My Env</h1>\n");
         h.raw("  <p class=\"page-subtitle\">Verifiable AI engineering tools, portable agent workflows, and the exact single-binary Linux VPS stack running this platform.</p>\n");
         h.raw("  <div class=\"cta-row\">\n");
-        h.raw("    <a class=\"btn btn-primary\" href=\"/tools/arlog\">Download arlog v1.3.0 &rarr;</a>\n");
+        h.raw("    <a class=\"btn btn-primary\" href=\"/tools/arlog\">Download arlog v1.3.1 &rarr;</a>\n");
         h.raw("    <a class=\"btn btn-secondary\" href=\"/tools/arlog#all-variations\">All Platforms &amp; Checksums</a>\n");
         h.raw("  </div>\n");
         h.raw("</section>\n");

@@ -36,8 +36,8 @@ export const DOCS_SECTIONS: readonly DocsSectionMeta[] = [
     id: "arlog",
     path: "/docs/arlog",
     code: "DOC_01",
-    label: "arlog v1.3 CLI & MCP",
-    description: "Orchestration upgrade (arlog mode, single-writer claims, Step Contracts, distinct-actor audit & --role), task-scoped handoffs, 11 stdio MCP tools, STALE_PROOF guard, and BLAKE3 integrity.",
+    label: "arlog v1.3.1 CLI & MCP",
+    description: "Multi-agent orchestration (arlog mode, arlog mode mcp-config, single-writer claims, unified autonomous budgets, Step Contracts, dedicated arlog_submit_audit_verdict & --role), task-scoped handoffs, 12 stdio MCP tools, STALE_PROOF guard, and BLAKE3 integrity.",
   },
   {
     id: "skills",
@@ -56,7 +56,7 @@ export const DOCS_SECTIONS: readonly DocsSectionMeta[] = [
 ];
 
 export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
-  // ===================== SECTION 1: ARLOG v1.3 CLI & MCP =====================
+  // ===================== SECTION 1: ARLOG v1.3.1 CLI & MCP =====================
   {
     id: "arlog-cli-read-proof",
     section: "arlog",
@@ -64,7 +64,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     title: "CLI Reference — Read, Task Handoff, Stats, Skill, Report & OS Proofs",
     badge: "SAFE FOR AGENTS & HUMANS",
     summary:
-      "Read-only task-scoped and branch projections, ledger telemetry stats, built-in slim arlog-ops skill + CLI ref distribution, Markdown reports, BLAKE3 chain verification, deterministic replay, and deny-by-default OS proof/suite execution. Global flags: --workspace <PATH>, --branch <NAME>, and --tz <OFFSET> (--branch/--tz rejected on init/update/skill; --branch rejected on allowlist and mode set).",
+      "Read-only task-scoped and branch projections, ledger telemetry stats, built-in slim arlog-ops v1.3.1 skill + CLI ref distribution, Markdown reports, BLAKE3 chain verification, deterministic replay, and deny-by-default OS proof/suite execution. Global flags: --workspace <PATH>, --branch <NAME>, and --tz <OFFSET> (--branch/--tz rejected on init/update/skill; --branch rejected on allowlist, mode set, and mode mcp-config).",
     tags: ["CLI", "status", "--task", "stats", "skill", "report", "md", "verify", "prove", "suite", "replay", "tail", "--tz", "timezone"],
     tableHeaders: ["Command", "Purpose", "Key Flags / Behavior"],
     tableRows: [
@@ -123,13 +123,18 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     badge: "HUMAN-INITIATED ONLY",
     summary:
       "Mutating governance commands reserved strictly for human operators in the local terminal. AI agents must request authorization via arlog_request_human rather than invoking these unilaterally.",
-    tags: ["Tier-2", "HumanCli", "arlog mode", "arlog claim", "master_autonomous", "master_supervised", "goal", "approve", "decide", "revoke", "fork", "unhalt", "allowlist", "session", "update"],
+    tags: ["Tier-2", "HumanCli", "arlog mode", "arlog mode mcp-config", "arlog claim", "master_autonomous", "master_supervised", "goal", "approve", "decide", "revoke", "fork", "unhalt", "allowlist", "session", "update"],
     tableHeaders: ["Command", "Governance Action", "Authority Boundary"],
     tableRows: [
       {
         col1: "arlog mode show | set | grant | revoke-grant",
         col2: "Configure orchestration mode, audit/budget bounds, and branch autonomous run grants",
-        col3: "set <human_manual|master_supervised|master_autonomous> [--max-audit-rounds 1..=10] [--autonomous-max-tasks 1..=20]; grant --tasks 1..=20",
+        col3: "set <human_manual|master_supervised|master_autonomous> [--max-audit-rounds 1..=10] [--autonomous-max-tasks 1..=20]; grant --tasks 1..=20 covers both feature Step Contract + chore tasks",
+      },
+      {
+        col1: "arlog mode mcp-config [--binary <PATH>] [--<role>-model <ID>]",
+        col2: "Print a ready-to-paste multi-role .mcp.json snippet to stdout (read-only; modifies zero files)",
+        col3: "Emits arlog-orchestrator, arlog-architect, arlog-implementer, and arlog-auditor entries; supports --orchestrator-model/--architect-model/--implementer-model/--auditor-model; rejects --branch",
       },
       {
         col1: "arlog claim <T> [--release | --reclaim --reason <R>]",
@@ -192,11 +197,11 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     id: "arlog-mcp-tools",
     section: "arlog",
     code: "ARLOG_03",
-    title: "MCP v1.3 Server (arlog v1.3.0) — 11 stdio JSON-RPC Tools & --role Enforcement",
+    title: "MCP v1.3.1 Server — 12 stdio JSON-RPC Tools & --role Enforcement",
     badge: "TIER-1 + ROLE-SCOPED AUDIT",
     summary:
-      "Run via `arlog mcp [--read-only | --role <orchestrator|architect|implementer|auditor>] [--default-actor <N>] [--model-id <M>]`. Enforces additionalProperties: false, <= 128 B identifiers, <= 65,536 B max event size, <= 16,384 B proof output snippet, git-bound STALE_PROOF checks, and hot-reloads .arlog/config.json on every call. `--read-only` exposes 6 read/audit tools; `--role auditor` exposes those 6 + verdict-only `arlog_append_event`.",
-    tags: ["MCP", "JSON-RPC", "--role auditor", "ROLE_VIOLATION", "arlog_run_proof", "arlog_run_proof_suite", "arlog_get_audit_digest", "arlog_get_proof_detail", "arlog_get_state", "arlog_append_event", "STALE_PROOF"],
+      "Run via `arlog mcp [--read-only | --role <orchestrator|architect|implementer|auditor>] [--default-actor <N>] [--model-id <M>]`. Enforces additionalProperties: false, <= 128 B identifiers, <= 65,536 B max event size, <= 16,384 B proof output snippet, git-bound STALE_PROOF checks, and hot-reloads .arlog/config.json on every call. `--read-only` exposes 6 read/audit tools; `--role auditor` advertises those 6 + dedicated `arlog_submit_audit_verdict` (7 tools total; safe to pre-approve in host CLIs; legacy verdict-only `arlog_append_event` remains accepted).",
+    tags: ["MCP", "JSON-RPC", "--role auditor", "ROLE_VIOLATION", "arlog_submit_audit_verdict", "arlog_run_proof", "arlog_run_proof_suite", "arlog_get_audit_digest", "arlog_get_proof_detail", "arlog_get_state", "arlog_append_event", "file_diff", "STALE_PROOF"],
     tableHeaders: ["MCP Tool", "Required / Key Parameters", "Contract & Guardrail"],
     tableRows: [
       {
@@ -220,9 +225,14 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
         col3: "UTF-8-safe byte-ranged inspection of persisted Proof output with BLAKE3 capture provenance",
       },
       {
+        col1: "arlog_submit_audit_verdict",
+        col2: "task, outcome ('PASS'|'NEEDS_REMEDIATION'), summary (<= 2,048 B), actor?, model_id?, branch?",
+        col3: "Sole write tool advertised on --role auditor (7 tools total; safe to pre-approve); blocks self-audits (SELF_AUDIT_FORBIDDEN)",
+      },
+      {
         col1: "arlog_append_event",
         col2: "type ('rationale'|'tool_call'|'file_diff'|'state_update'), payload, actor?, model_id?",
-        col3: "Supports claim, pointers, task_class, step_contract, phase (SPEC_LOCKED/IMPLEMENTED/AUDITED), and verdict-only audit_verdict",
+        col3: "file_diff accepts `paths: [...]` array or `path`; state_update supports claim, pointers, task_class, step_contract, phase (SPEC_LOCKED/IMPLEMENTED/AUDITED), and legacy audit_verdict",
       },
       {
         col1: "arlog_run_proof",
@@ -260,27 +270,30 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     id: "arlog-orchestration-governance",
     section: "arlog",
     code: "ARLOG_04",
-    title: "Orchestration Modes, Step Contracts & Distinct-Actor Audit Circuit Breaker (v1.3)",
+    title: "Orchestration Modes, Step Contracts & Distinct-Actor Audit Circuit Breaker (v1.3.1)",
     badge: "MULTI-AGENT GOVERNANCE",
     summary:
-      "arlog v1.3.0 enforces fail-closed multi-agent choreography directly in the ledger: single-writer claims prevent conflicting writers, Step Contracts gate every feature task through SPEC_LOCKED → IMPLEMENTED → AUDITED → COMPLETED, and distinct-actor audits with a circuit breaker prevent self-approval or infinite retry loops.",
-    tags: ["orchestration", "master_autonomous", "master_supervised", "human_manual", "SPEC_LOCKED", "IMPLEMENTED", "AUDITED", "SELF_AUDIT_FORBIDDEN", "TASK_CLAIM_VIOLATION", "AUTONOMOUS_BUDGET_EXHAUSTED", "--role auditor", "circuit breaker"],
+      "arlog v1.3.1 enforces fail-closed multi-agent choreography directly in the ledger: single-writer claims prevent conflicting writers, Step Contracts gate every feature task through SPEC_LOCKED → IMPLEMENTED → AUDITED → COMPLETED, unified autonomous grants bound feature + chore execution, and dedicated arlog_submit_audit_verdict reviews with a circuit breaker prevent self-approval or infinite retry loops.",
+    tags: ["orchestration", "master_autonomous", "master_supervised", "human_manual", "SPEC_LOCKED", "IMPLEMENTED", "AUDITED", "SELF_AUDIT_FORBIDDEN", "TASK_CLAIM_VIOLATION", "AUTONOMOUS_BUDGET_EXHAUSTED", "--role auditor", "arlog_submit_audit_verdict", "arlog mode mcp-config", "circuit breaker"],
     bullets: [
-      "Modes: human_manual (opt-in step_contract: true), master_supervised (feature tasks require Tier-2 spec-lock approval + Proof(GREEN) + distinct-actor PASS), and master_autonomous (bounded Tier-2 run grant failing closed at N + 1 with AUTONOMOUS_BUDGET_EXHAUSTED).",
-      "Single-Writer Claims: max 1 active mutating claim per branch; phase handoffs (SPEC_LOCKED / IMPLEMENTED) and terminal COMPLETED / CANCELLED auto-release claims; unauthorized mutations fail closed with TASK_CLAIM_VIOLATION.",
-      "Distinct-Actor Audit & Circuit Breaker: core rejects self-audits (SELF_AUDIT_FORBIDDEN). Each NEEDS_REMEDIATION rolls back to SPEC_LOCKED (requiring fresh post-rollback Proof(GREEN)); hitting max_audit_rounds (default 3, 1..=10) auto-blocks with an ESCALATE gate until Tier-2 arlog approve --task <T>.",
-      "Process-Level Role Isolation: start specialized agents with arlog mcp --role <orchestrator|architect|implementer|auditor> so unauthorized tool or phase transitions fail closed with ROLE_VIOLATION.",
+      "Modes & Unified Grant Budget: human_manual (opt-in step_contract: true), master_supervised (feature tasks require Tier-2 spec-lock approval + Proof(GREEN) + distinct-actor PASS), and master_autonomous (Tier-2 run grant `arlog mode grant --tasks <1..=20>`, default 5, pre-authorizes up to N total tasks where both feature Step Contract and chore tasks consume 1 slot, failing closed at N + 1 with AUTONOMOUS_BUDGET_EXHAUSTED).",
+      "Single-Writer Claims & Subagent Delegation: max 1 active mutating claim per branch; when delegating to a separate implementer subagent, let the implementer claim after SPEC_LOCKED instead of pre-claiming under the orchestrator actor. Phase handoffs (SPEC_LOCKED / IMPLEMENTED) and terminal COMPLETED / CANCELLED auto-release claims; unauthorized mutations fail closed with TASK_CLAIM_VIOLATION.",
+      "Distinct-Actor Audit & Circuit Breaker: dedicated arlog_submit_audit_verdict (task, outcome: PASS | NEEDS_REMEDIATION, summary <= 2,048 B) is the sole write tool advertised on --role auditor (7 tools total; legacy verdict-only arlog_append_event remains accepted). Core rejects self-audits (SELF_AUDIT_FORBIDDEN). Each NEEDS_REMEDIATION rolls back to SPEC_LOCKED (requiring fresh post-rollback Proof(GREEN)); hitting max_audit_rounds (default 3, 1..=10) auto-blocks with an ESCALATE gate until Tier-2 arlog approve --task <T>.",
+      "Process-Level Role Isolation & Config Generator: generate a ready-to-paste multi-role .mcp.json snippet via `arlog mode mcp-config` (arlog-orchestrator, arlog-architect, arlog-implementer, arlog-auditor; rejects --branch) so unauthorized tool or phase transitions fail closed with ROLE_VIOLATION.",
     ],
-    snippetTitle: "Arm master_autonomous & Configure Role-Scoped Auditor",
-    snippet: `# 1. Tier-2 Human: enable master_autonomous and issue a bounded run grant
+    snippetTitle: "Arm master_autonomous & Generate Multi-Role .mcp.json",
+    snippet: `# 1. Tier-2 Human: enable master_autonomous and issue a unified run grant (feature + chore)
 arlog mode set master_autonomous --max-audit-rounds 3 --autonomous-max-tasks 5
-arlog mode grant --tasks 2 --rationale "Approve 2-task autonomous feature slice"
+arlog mode grant --tasks 2 --rationale "Approve 2-task autonomous feature + chore release"
 arlog mode show
 
-# 2. Inspect compact <= 2 KiB task-scoped handoff & lineage
+# 2. Print a ready-to-paste 4-role .mcp.json snippet (read-only; rejects --branch)
+arlog mode mcp-config --binary /home/izenberk/.local/bin/arlog --auditor-model claude-sonnet-4-6
+
+# 3. Inspect compact <= 2 KiB task-scoped handoff & lineage
 arlog status --task my-feature-slice --max-bytes 2048
 
-# 3. Run an independent process-isolated auditor MCP server
+# 4. Run an independent process-isolated auditor MCP server (6 read tools + arlog_submit_audit_verdict)
 arlog mcp --role auditor --default-actor redteam-auditor`,
   },
   {
@@ -389,7 +402,7 @@ arlog mcp --role auditor --default-actor redteam-auditor`,
     tags: ["install", "skills", "global", "antigravity", "codex", "claude"],
     bullets: [
       "Default install target: ~/.gemini/config/skills/<skill-name>/SKILL.md (override with --skills-dir).",
-      "5 workflow skills ship via agent-skills-v1.3.0.tar.gz across Linux, macOS, and WSL; arlog-ops (SKILL.md + references/cli.md) ships inside the arlog binary via `arlog skill install`.",
+      "5 workflow skills ship via agent-skills-v1.3.1.tar.gz across Linux, macOS, and WSL; arlog-ops v1.3.1 (SKILL.md + references/cli.md) ships inside the arlog binary via `arlog skill install`.",
       "Remove shadowed repo-local .agents/skills/ copies once global skills are installed so updates propagate everywhere.",
     ],
     snippetTitle: "Install Global Workflow Skills & Built-In arlog-ops",
@@ -399,7 +412,7 @@ arlog mcp --role auditor --default-actor redteam-auditor`,
 # Portable workflow skills-only install (macOS / ARM64 / custom agents dir)
 ./install.sh --skills-only --skills-dir "$HOME/.agents/skills"
 
-# Install arlog-ops (SKILL.md + references/cli.md) directly from arlog v1.3.0
+# Install arlog-ops v1.3.1 (SKILL.md + references/cli.md) directly from arlog v1.3.1
 arlog skill install --gemini --force`,
   },
 
@@ -471,7 +484,7 @@ arlog skill install --gemini --force`,
     snippet: `# Run full repository quality gates (bundle verify + TS + Rust + deploy tests)
 ./scripts/quality-gates.sh
 
-# Refresh packaged arlog v1.3.0 + workflow skills bundle after updating tools
+# Refresh packaged arlog v1.3.1 + workflow skills bundle after updating tools
 bash scripts/package-arlog-bundle.sh --build
 
 # Pull and atomically swap latest verified release on VPS (with rollback backup)
