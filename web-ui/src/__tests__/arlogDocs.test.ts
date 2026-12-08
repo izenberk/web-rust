@@ -60,7 +60,7 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
   it("keeps DEFAULT_BUNDLE_MANIFEST in exact SHA-256 & byte-size parity with public/downloads/manifest.json", () => {
     const parsed = parseBundleManifest(committedManifest as unknown);
     expect(parsed).not.toBeNull();
-    expect(parsed?.arlog_version).toBe("1.3.1");
+    expect(parsed?.arlog_version).toBe("1.4.1");
     expect(parsed?.arlog_version).toBe(DEFAULT_BUNDLE_MANIFEST.arlog_version);
     expect(parsed?.artifacts).toEqual(DEFAULT_BUNDLE_MANIFEST.artifacts);
     expect(parsed?.skills).toEqual(DEFAULT_BUNDLE_MANIFEST.skills);
@@ -145,33 +145,33 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
     const auditMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "arlog_get_audit_digest");
     expect(auditMatches.length).toBeGreaterThan(0);
 
-    const autonomousMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "master_autonomous");
-    expect(autonomousMatches.length).toBeGreaterThan(0);
-
-    const modeMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "arlog mode");
-    expect(modeMatches.length).toBeGreaterThan(0);
-
     const claimMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "arlog claim");
     expect(claimMatches.length).toBeGreaterThan(0);
 
-    const selfAuditMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "SELF_AUDIT_FORBIDDEN");
-    expect(selfAuditMatches.length).toBeGreaterThan(0);
-
-    const roleAuditorMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "--role auditor");
-    expect(roleAuditorMatches.length).toBeGreaterThan(0);
-
-    const specLockedMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "SPEC_LOCKED");
-    expect(specLockedMatches.length).toBeGreaterThan(0);
-
-    const verdictToolMatches = filterDocEntries(
+    const claimViolationMatches = filterDocEntries(
       TOOL_DOC_ENTRIES,
       "arlog",
-      "arlog_submit_audit_verdict",
+      "TASK_CLAIM_VIOLATION",
     );
-    expect(verdictToolMatches.length).toBeGreaterThan(0);
+    expect(claimViolationMatches.length).toBeGreaterThan(0);
 
-    const mcpConfigMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "arlog mode mcp-config");
-    expect(mcpConfigMatches.length).toBeGreaterThan(0);
+    const taskHandoffMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "--task");
+    expect(taskHandoffMatches.length).toBeGreaterThan(0);
+
+    const readOnlyMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "--read-only");
+    expect(readOnlyMatches.length).toBeGreaterThan(0);
+
+    // Removed v1.3.x orchestration ceremony terms must not appear in v1.4.1 docs
+    for (const removed of [
+      "master_autonomous",
+      "arlog mode",
+      "SELF_AUDIT_FORBIDDEN",
+      "--role auditor",
+      "SPEC_LOCKED",
+      "arlog_submit_audit_verdict",
+    ]) {
+      expect(filterDocEntries(TOOL_DOC_ENTRIES, "arlog", removed).length).toBe(0);
+    }
 
     const xssMatches = filterDocEntries(
       TOOL_DOC_ENTRIES,

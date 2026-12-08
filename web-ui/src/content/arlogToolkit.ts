@@ -67,27 +67,27 @@ const SHA256_HEX_RE = /^[0-9a-f]{64}$/;
  */
 export const DEFAULT_BUNDLE_MANIFEST: BundleManifest = {
   schema_version: 1,
-  bundle_version: "1.3.1",
-  arlog_version: "1.3.1",
-  generated_utc: "2026-12-08T04:39:03Z",
+  bundle_version: "1.4.1",
+  arlog_version: "1.4.1",
+  generated_utc: "2026-12-08T07:52:53Z",
   artifacts: [
     {
       id: "arlog-bundle-linux-x86_64",
-      filename: "arlog-v1.3.1-linux-x86_64-bundle.tar.gz",
-      url: "/downloads/arlog-v1.3.1-linux-x86_64-bundle.tar.gz",
+      filename: "arlog-v1.4.1-linux-x86_64-bundle.tar.gz",
+      url: "/downloads/arlog-v1.4.1-linux-x86_64-bundle.tar.gz",
       platform: "linux-x86_64 (static-pie)",
       kind: "full_bundle",
-      size_bytes: 2_208_925,
-      sha256: "a029497db5922268a87585e19aea9b0308d60289151434f9d51eb446e989a607",
+      size_bytes: 2_048_983,
+      sha256: "48d1aec9d2a3ab2a8968990684926f833f4d9ea7b664403a368852e78c347925",
     },
     {
       id: "agent-skills-portable",
-      filename: "agent-skills-v1.3.1.tar.gz",
-      url: "/downloads/agent-skills-v1.3.1.tar.gz",
+      filename: "agent-skills-v1.4.1.tar.gz",
+      url: "/downloads/agent-skills-v1.4.1.tar.gz",
       platform: "any OS (Linux / macOS / WSL)",
       kind: "skills_only",
-      size_bytes: 11_298,
-      sha256: "12f70bd8ecb81d1beaa39773d52388f1a0d4b1d15c602e9bdf16618d729d3fae",
+      size_bytes: 11_444,
+      sha256: "4402c18f0df37b2fb0e82a20596045f5d73efa8782892dde4b1d7c6eec7b5612",
     },
     {
       id: "arlog-installer-sh",
@@ -96,7 +96,7 @@ export const DEFAULT_BUNDLE_MANIFEST: BundleManifest = {
       platform: "POSIX bash + curl + sha256sum",
       kind: "installer",
       size_bytes: 3_802,
-      sha256: "3483e2b1d534a0a46aa0c0d0b1f8fad13b003c531b4dc39edf66d410aa939782",
+      sha256: "efc709e586c763c88d640e5bebd779166fe7b1fdfc8008650c91f712f191aadc",
     },
   ],
   skills: [
@@ -112,24 +112,24 @@ export const ARLOG_TRUST_TIERS: readonly TrustTierCard[] = [
   {
     tier: "TIER 1 · AGENT_RECORDED",
     authority: "AI Coding Agents (MCP stdio)",
-    transport: "12 strict JSON-RPC 2.0 MCP tools (incl. arlog_submit_audit_verdict, --read-only & --role <ROLE>)",
+    transport: "11 strict JSON-RPC 2.0 MCP tools (incl. --read-only audit mode)",
     summary:
-      "Agents read task-scoped or branch handoffs, claim tasks under single-writer locks (implementer claims after SPEC_LOCKED), log single- or multi-path file_diff checkpoints, progress Step Contract phases (SPEC_LOCKED → IMPLEMENTED → AUDITED → COMPLETED), run allowlisted OS proof suites, and submit distinct-actor verdicts via arlog_submit_audit_verdict.",
+      "Agents read task-scoped or branch handoffs, acquire single-writer branch claims, log single- or multi-path file_diff checkpoints, run allowlisted OS proof suites, and inspect read-only audit digests without bypassing human gates.",
     guarantees: [
-      "Strict deny_unknown_fields schema validation and optional --role least privilege (ROLE_VIOLATION); --role auditor advertises 6 read tools + arlog_submit_audit_verdict (7 total)",
-      "Single-writer branch claims (TASK_CLAIM_VIOLATION) and distinct-actor audit enforcement (SELF_AUDIT_FORBIDDEN)",
-      "Task COMPLETED strictly requires fresh prior OS-verified proof/proof_set seq(s) (plus AUDITED PASS under Step Contract) or Tier-2 waiver",
+      "Strict deny_unknown_fields schema validation and --read-only audit mode (6 read/audit tools, zero writes)",
+      "Single-writer branch claims (max 1 active mutating claim per branch; fails closed with TASK_CLAIM_VIOLATION)",
+      "Task COMPLETED strictly requires fresh prior OS-verified proof/proof_set seq(s) or a Tier-2 human waiver",
     ],
   },
   {
     tier: "TIER 2 · HUMAN_CLI",
     authority: "Human Engineer (Local Terminal)",
-    transport: "arlog mode (show|set|grant|revoke-grant|mcp-config) / goal / decide / approve / revoke / claim / fork / unhalt / allowlist / session / update",
+    transport: "arlog init / goal / decide / approve / revoke / claim / fork / unhalt / allowlist / session / update",
     summary:
-      "Humans own orchestration modes (human_manual, master_supervised, master_autonomous), unified autonomous run grants, multi-role .mcp.json generation (arlog mode mcp-config), top-level goals, blocking gate approvals, claim takeovers, allowlist governance, session rollover, forks, and halted-ledger recovery.",
+      "Humans own top-level goals, blocking gate approvals, proof waivers, forced claim takeovers, allowlist governance, session rollover, copy-on-write forks, CLI updates, and halted-ledger recovery.",
     guarantees: [
-      "Explicit CLI boundary separates human governance & run grants from autonomous agent execution",
-      "Unified master_autonomous run grants pre-authorize up to N total tasks (feature Step Contract + chore both consume 1 slot) and fail closed at N + 1 (AUTONOMOUS_BUDGET_EXHAUSTED)",
+      "Explicit CLI boundary separates human governance from autonomous agent recording",
+      "Only Tier-2 CLI commands can approve blocking gates, waive proofs, mutate allowlists, or clear halted branches",
       "Cryptographic BLAKE3 hash chain links every event from GENESIS to branch tip (exit code 3 on tamper until arlog unhalt)",
     ],
   },
@@ -150,13 +150,13 @@ export const ARLOG_TRUST_TIERS: readonly TrustTierCard[] = [
 export const ARLOG_SKILL_DETAILS: readonly SkillDetailCard[] = [
   {
     name: "arlog-ops",
-    stage: "BUILT INTO ARLOG v1.3.1 · SLIM MCP CORE",
-    role: "Single source of truth for interacting with an active arlog v1.3.1 execution ledger (task handoffs, delegated subagent claims, Step Contracts, multi-path file_diff, proofs, and arlog_submit_audit_verdict audits); installed with references/cli.md via `arlog skill install`.",
-    triggers: "Session start handoff, single-writer claims, frozen briefs, locked specs, milestone file_diffs (path/paths), OS proof suites, distinct-actor audits, blocking human escalations.",
+    stage: "BUILT INTO ARLOG v1.4 · SLIM MCP CORE",
+    role: "Single source of truth for interacting with an active arlog v1.4.1 execution ledger (task-scoped handoffs, single-writer claims, multi-path file_diff, OS proof suites, and read-only audits); installed with references/cli.md via `arlog skill install`.",
+    triggers: "Session start handoff, single-writer claims, frozen briefs, locked specs, milestone file_diffs (path/paths), OS proof suites, read-only audits, blocking human escalations.",
     invariants: [
-      "Ships directly inside the arlog v1.3.1 binary (`arlog skill print [--cli-ref]` / `arlog skill install --gemini|--claude|--codex|--project|--dir`)",
-      "Enforces Tier-1 vs Tier-2 authority, delegated implementer claims after SPEC_LOCKED, unified master_autonomous budgets, Halt Safety, and Git-bound STALE_PROOF freshness",
-      "Non-negotiable Verification Gate: no COMPLETED status without fresh Proof(GREEN) proof/proof_set seq(s) (and distinct-actor arlog_submit_audit_verdict PASS under Step Contract)",
+      "Ships directly inside the arlog v1.4.1 binary (`arlog skill print [--cli-ref]` / `arlog skill install --gemini|--claude|--codex|--project|--dir`)",
+      "Enforces Tier-1 vs Tier-2 authority, single-writer branch claims (TASK_CLAIM_VIOLATION), Halt Safety, and Git-bound STALE_PROOF freshness",
+      "Non-negotiable Verification Gate: no COMPLETED status without fresh Proof(GREEN) proof/proof_set seq(s) or a Tier-2 waiver",
     ],
   },
   {
@@ -225,21 +225,21 @@ export const ARLOG_QUICKSTART_STEPS: readonly QuickStartCommand[] = [
   },
   {
     step: "02",
-    title: "Set Tier-2 goal, unified run grant & print multi-role .mcp.json",
-    command: 'arlog goal "Implement slice with Step Contract" && arlog mode set master_autonomous && arlog mode grant --tasks 3 && arlog mode mcp-config',
-    note: "Records an authoritative Intent event, pre-approves up to N total tasks (feature Step Contract + chore) in master_autonomous mode, and prints a ready-to-paste 4-role .mcp.json snippet.",
+    title: "Set Tier-2 goal & claim active task",
+    command: 'arlog goal "Implement slice with OS-verified proof" && arlog claim slice-15',
+    note: "Records an authoritative Intent event and acquires the single-writer branch claim (fails closed on conflicts with TASK_CLAIM_VIOLATION).",
   },
   {
     step: "03",
     title: "Verify chain integrity, inspect stats/task handoff & export report",
-    command: "arlog verify && arlog stats && arlog status --task slice-14 && arlog report --write",
+    command: "arlog verify && arlog stats && arlog status --task slice-15 && arlog report --write",
     note: "Replays BLAKE3 chain from GENESIS, checks ledger health, emits <= 2 KiB task-scoped YAML handoff, and writes session.md.",
   },
   {
     step: "04",
-    title: "Record an OS-verified proof & submit independent --role auditor verdict",
-    command: "arlog prove --task slice-14 -- cargo test --workspace",
-    note: "Spawns the allowlisted binary directly with GitStateBinding (STALE_PROOF guard) before distinct-actor arlog_submit_audit_verdict review.",
+    title: "Record an OS-verified proof & inspect read-only audit digest",
+    command: "arlog prove --task slice-15 -- cargo test --workspace",
+    note: "Spawns the allowlisted binary directly with GitStateBinding (STALE_PROOF guard) before read-only audit review via arlog mcp --read-only.",
   },
 ];
 
