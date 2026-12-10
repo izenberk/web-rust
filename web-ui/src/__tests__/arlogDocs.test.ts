@@ -60,7 +60,7 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
   it("keeps DEFAULT_BUNDLE_MANIFEST in exact SHA-256 & byte-size parity with public/downloads/manifest.json", () => {
     const parsed = parseBundleManifest(committedManifest as unknown);
     expect(parsed).not.toBeNull();
-    expect(parsed?.arlog_version).toBe("1.4.1");
+    expect(parsed?.arlog_version).toBe("2.1.0");
     expect(parsed?.arlog_version).toBe(DEFAULT_BUNDLE_MANIFEST.arlog_version);
     expect(parsed?.artifacts).toEqual(DEFAULT_BUNDLE_MANIFEST.artifacts);
     expect(parsed?.skills).toEqual(DEFAULT_BUNDLE_MANIFEST.skills);
@@ -161,7 +161,20 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
     const readOnlyMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "--read-only");
     expect(readOnlyMatches.length).toBeGreaterThan(0);
 
-    // Removed v1.3.x orchestration ceremony terms must not appear in v1.4.1 docs
+    // v2.1.0 cross-machine identity, E2EE ARLOGBN2 sync, and zero-knowledge relay oracles
+    for (const v21Term of [
+      "arlog machine",
+      "arlog key",
+      "arlog sync",
+      "arlog serve",
+      "ARLOGBN2",
+      "Ed25519",
+      "CROSS_ENV_PROOF_MISMATCH",
+    ]) {
+      expect(filterDocEntries(TOOL_DOC_ENTRIES, "arlog", v21Term).length).toBeGreaterThan(0);
+    }
+
+    // Removed v1.3.x orchestration ceremony terms must not appear in v2.1.0 docs
     for (const removed of [
       "master_autonomous",
       "arlog mode",

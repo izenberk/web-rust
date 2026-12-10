@@ -97,8 +97,8 @@ fn arlog_tool_page_renders_dbeaver_download_hero_and_variations() {
     );
     assert!(html.contains("data-dl-platform=\"linux-x64\""));
     assert!(html.contains("data-dl-platform=\"portable\""));
-    assert!(html.contains("/downloads/arlog-v1.4.1-linux-x86_64-bundle.tar.gz"));
-    assert!(html.contains("/downloads/agent-skills-v1.4.1.tar.gz"));
+    assert!(html.contains("/downloads/arlog-v2.1.0-linux-x86_64-bundle.tar.gz"));
+    assert!(html.contains("/downloads/agent-skills-v2.1.0.tar.gz"));
     assert!(html.contains("/downloads/install.sh"));
     assert!(html.contains("/downloads/SHA256SUMS"));
 
@@ -139,7 +139,9 @@ fn drafts_excluded_from_public_feeds_and_titles_auto_escaped() {
     assert!(!sitemap.contains("hidden-draft"), "draft leaked to sitemap");
     assert!(!rss.contains("hidden-draft"), "draft leaked to rss");
     assert!(sitemap.contains("/articles/escaped-title"));
+    assert!(sitemap.contains("/articles/arlog-v2-1-zero-knowledge-e2ee-ledger-sync"));
     assert!(rss.contains("/articles/escaped-title"));
+    assert!(rss.contains("/articles/arlog-v2-1-zero-knowledge-e2ee-ledger-sync"));
     assert!(robots.contains("Disallow: /admin/"));
 
     let art = snap

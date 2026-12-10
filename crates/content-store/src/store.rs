@@ -29,6 +29,10 @@ const ABOUT_DISK_FILENAME: &str = "_about.md";
 
 const SEED_ARTICLES: &[(&str, &str)] = &[
     (
+        "arlog-v2-1-zero-knowledge-e2ee-ledger-sync",
+        include_str!("../../../content/articles/arlog-v2-1-zero-knowledge-e2ee-ledger-sync.md"),
+    ),
+    (
         "dual-runtime-tail-latency",
         include_str!("../../../content/articles/dual-runtime-tail-latency.md"),
     ),

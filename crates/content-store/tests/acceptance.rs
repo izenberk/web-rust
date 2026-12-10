@@ -90,8 +90,15 @@ fn oracle_2_atomic_persistence_restart_durability_and_no_overwrite() {
     let dir = temp_data_dir("atomic");
     let store = ContentStore::load_or_seed(dir.clone()).expect("initial seed loads");
     assert!(
-        store.snapshot().published_articles.len() >= 2,
+        store.snapshot().published_articles.len() >= 3,
         "seed articles should populate empty directory"
+    );
+    assert!(
+        store
+            .snapshot()
+            .find_published_article("arlog-v2-1-zero-knowledge-e2ee-ledger-sync")
+            .is_some(),
+        "arlog v2.1 seed article should compile and be published"
     );
 
     let created = store

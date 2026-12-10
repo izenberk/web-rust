@@ -22,7 +22,7 @@ pub struct DownloadVariation {
     pub is_primary_default: bool,
 }
 
-/// Returns the default verified `arlog v1.4.1` download variations backed by `/downloads/*`.
+/// Returns the default verified `arlog v2.1.0` download variations backed by `/downloads/*`.
 #[must_use]
 pub fn default_arlog_variations() -> Vec<DownloadVariation> {
     vec![
@@ -30,14 +30,14 @@ pub fn default_arlog_variations() -> Vec<DownloadVariation> {
             id: "linux-x86_64".to_owned(),
             platform_key: "linux-x64".to_owned(),
             os_label: "Linux x86_64 (incl. WSL)".to_owned(),
-            badge: "FULL BUNDLE · NATIVE STATIC BINARY".to_owned(),
+            badge: "FULL BUNDLE · LINUX X86_64 BINARY".to_owned(),
             title: "Download for Linux x86_64".to_owned(),
-            subtitle: "Includes arlog v1.4.1 static-pie binary (with built-in arlog-ops v1.4 skill) + 5 Workflow Agent Skills + local installer."
+            subtitle: "Includes arlog v2.1.0 Linux x86_64 binary (with built-in arlog-ops v2.1 skill) + 5 Workflow Agent Skills + local installer."
                 .to_owned(),
-            filename: "arlog-v1.4.1-linux-x86_64-bundle.tar.gz".to_owned(),
-            url: "/downloads/arlog-v1.4.1-linux-x86_64-bundle.tar.gz".to_owned(),
-            size_label: "1.95 MiB".to_owned(),
-            sha256: "48d1aec9d2a3ab2a8968990684926f833f4d9ea7b664403a368852e78c347925".to_owned(),
+            filename: "arlog-v2.1.0-linux-x86_64-bundle.tar.gz".to_owned(),
+            url: "/downloads/arlog-v2.1.0-linux-x86_64-bundle.tar.gz".to_owned(),
+            size_label: "2.80 MiB".to_owned(),
+            sha256: "de6c71615804019188581954ac11c3366a34e9db4a2f4f58278188fd0849af9c".to_owned(),
             is_primary_default: true,
         },
         DownloadVariation {
@@ -48,10 +48,10 @@ pub fn default_arlog_variations() -> Vec<DownloadVariation> {
             title: "Download Workflow Skills (Portable)".to_owned(),
             subtitle: "5 Global Workflow Skills (req-analyzer, jit-spec, spec-implement, redteam-review, session-handoff). Install arlog-ops directly from arlog via 'arlog skill install'. Native macOS/Windows arlog binaries coming soon — build from source or run via WSL."
                 .to_owned(),
-            filename: "agent-skills-v1.4.1.tar.gz".to_owned(),
-            url: "/downloads/agent-skills-v1.4.1.tar.gz".to_owned(),
-            size_label: "11.2 KiB".to_owned(),
-            sha256: "4402c18f0df37b2fb0e82a20596045f5d73efa8782892dde4b1d7c6eec7b5612".to_owned(),
+            filename: "agent-skills-v2.1.0.tar.gz".to_owned(),
+            url: "/downloads/agent-skills-v2.1.0.tar.gz".to_owned(),
+            size_label: "11.4 KiB".to_owned(),
+            sha256: "b19cf4c595b6f0a689d96b3822d5c244bfbbeb2c03830be235c94c15c7aca73c".to_owned(),
             is_primary_default: false,
         },
         DownloadVariation {
@@ -65,7 +65,7 @@ pub fn default_arlog_variations() -> Vec<DownloadVariation> {
             filename: "install.sh".to_owned(),
             url: "/downloads/install.sh".to_owned(),
             size_label: "3.7 KiB".to_owned(),
-            sha256: "efc709e586c763c88d640e5bebd779166fe7b1fdfc8008650c91f712f191aadc".to_owned(),
+            sha256: "5ff27db0f1dbb90657122faddc2e06def4e7d541ec0ac9959995858ebb17bbc4".to_owned(),
             is_primary_default: false,
         },
     ]
@@ -132,9 +132,9 @@ pub fn render_home(cache: &SiteCache, origin: &str) -> String {
 
         // Card 2: arlog flagship
         h.raw("    <article class=\"card\">\n");
-        h.raw("      <div class=\"card-kicker mono\">FLAGSHIP TOOL · v1.4.1</div>\n");
+        h.raw("      <div class=\"card-kicker mono\">FLAGSHIP TOOL · v2.1.0</div>\n");
         h.raw("      <h2 class=\"card-heading\">arlog Execution Ledger</h2>\n");
-        h.raw("      <p class=\"card-copy\">Local-first BLAKE3 hash-chained ledger with 11 MCP tools, single-writer task claims, task-scoped handoffs, read-only audit digests, git-bound stale-proof guards, and a built-in arlog-ops v1.4 skill.</p>\n");
+        h.raw("      <p class=\"card-copy\">Local-first BLAKE3 + Ed25519 ledger with 11 offline MCP tools, single-writer claims, git-bound OS proofs, zero-knowledge E2EE sync over Git or SSE relay, and built-in arlog-ops v2.1.</p>\n");
         h.raw("      <div class=\"card-foot\">\n");
         h.raw("        <a class=\"text-link\" href=\"/tools/arlog\">Explore arlog &rarr;</a>\n");
         h.raw("      </div>\n");
@@ -358,7 +358,7 @@ pub fn render_tools_index(cache: &SiteCache, origin: &str) -> String {
     let canonical = format!("{origin}/tools");
     let meta = PageMeta {
         title: "Tools & Environment — izenberk",
-        description: "Custom developer tooling (arlog v1.4.1 lean execution ledger with single-writer claims, task-scoped handoffs, git-bound OS proofs, and built-in arlog-ops v1.4 skill; 5-stage Global Agent Skills; Mission Control architecture) and production Linux/Rust environment.",
+        description: "Custom developer tooling (arlog v2.1.0 local-first execution ledger with 11 offline MCP tools, Ed25519 attestation, E2EE ARLOGBN2 sync over Git or zero-knowledge SSE relay, git-bound OS proofs, and built-in arlog-ops v2.1 skill; 5-stage Global Agent Skills; Mission Control architecture) and production Linux/Rust environment.",
         canonical_url: &canonical,
         og_type: "website",
         active_nav: NavSection::Tools,
@@ -372,7 +372,7 @@ pub fn render_tools_index(cache: &SiteCache, origin: &str) -> String {
         h.raw("  <h1 class=\"page-title\">Tools &amp; My Env</h1>\n");
         h.raw("  <p class=\"page-subtitle\">Verifiable AI engineering tools, portable agent workflows, and the exact single-binary Linux VPS stack running this platform.</p>\n");
         h.raw("  <div class=\"cta-row\">\n");
-        h.raw("    <a class=\"btn btn-primary\" href=\"/tools/arlog\">Download arlog v1.4.1 &rarr;</a>\n");
+        h.raw("    <a class=\"btn btn-primary\" href=\"/tools/arlog\">Download arlog v2.1.0 &rarr;</a>\n");
         h.raw("    <a class=\"btn btn-secondary\" href=\"/tools/arlog#all-variations\">All Platforms &amp; Checksums</a>\n");
         h.raw("  </div>\n");
         h.raw("</section>\n");

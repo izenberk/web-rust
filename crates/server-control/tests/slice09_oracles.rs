@@ -114,6 +114,7 @@ fn oracle_5_and_6_editorial_isolation_seo_and_lab_baseline() {
         for path in [
             "/",
             "/articles",
+            "/articles/arlog-v2-1-zero-knowledge-e2ee-ledger-sync",
             "/articles/dual-runtime-tail-latency",
             "/tools",
             "/tools/arlog",
@@ -161,8 +162,14 @@ fn oracle_5_and_6_editorial_isolation_seo_and_lab_baseline() {
         // SEO feeds & editorial static assets
         for (path, expected_substr) in [
             ("/robots.txt", "Disallow: /admin/"),
-            ("/sitemap.xml", "/articles/dual-runtime-tail-latency"),
-            ("/rss.xml", "<rss version=\"2.0\">"),
+            (
+                "/sitemap.xml",
+                "/articles/arlog-v2-1-zero-knowledge-e2ee-ledger-sync",
+            ),
+            (
+                "/rss.xml",
+                "/articles/arlog-v2-1-zero-knowledge-e2ee-ledger-sync",
+            ),
             ("/assets/editorial-v6.css", "@view-transition"),
             ("/assets/editorial-v6.css", "#c5a880"),
             ("/assets/editorial-v6.css", "#121926"),
@@ -270,8 +277,8 @@ fn oracle_7_dbeaver_download_hero_and_308_legacy_redirects() {
         assert_eq!(st_t, 200);
         assert!(body_t.contains("id=\"dl-hero\""));
         assert!(body_t.contains("id=\"dl-primary-btn\""));
-        assert!(body_t.contains("/downloads/arlog-v1.4.1-linux-x86_64-bundle.tar.gz"));
-        assert!(body_t.contains("/downloads/agent-skills-v1.4.1.tar.gz"));
+        assert!(body_t.contains("/downloads/arlog-v2.1.0-linux-x86_64-bundle.tar.gz"));
+        assert!(body_t.contains("/downloads/agent-skills-v2.1.0.tar.gz"));
         assert!(body_t.contains("/downloads/install.sh"));
 
         for (legacy, target) in [
