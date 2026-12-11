@@ -36,8 +36,8 @@ export const DOCS_SECTIONS: readonly DocsSectionMeta[] = [
     id: "arlog",
     path: "/docs/arlog",
     code: "DOC_01",
-    label: "arlog v2.1.0 CLI, MCP & E2EE Sync",
-    description: "Local-first execution ledger with 11 offline MCP tools, Ed25519 machine attestation, signed E2EE ARLOGBN2 sync over Git orphan refs or zero-knowledge SSE relay, single-writer claims, and git-bound OS proofs.",
+    label: "arlog v2.2.0 CLI, MCP, Proof Policy & E2EE Sync",
+    description: "Local-first execution ledger with 11 offline MCP tools, required proof suite gates, env-scrubbed git-bound OS proofs, Ed25519 machine attestation, signed E2EE ARLOGBN2 sync over Git orphan refs or zero-knowledge SSE relay, and single-writer claims.",
   },
   {
     id: "skills",
@@ -56,7 +56,7 @@ export const DOCS_SECTIONS: readonly DocsSectionMeta[] = [
 ];
 
 export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
-  // ===================== SECTION 1: ARLOG v2.1.0 CLI, MCP & SYNC =====================
+  // ===================== SECTION 1: ARLOG v2.2.0 CLI, MCP, PROOF POLICY & SYNC =====================
   {
     id: "arlog-cli-read-proof",
     section: "arlog",
@@ -64,14 +64,14 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     title: "CLI Reference — Read, Task Handoff, Stats, Skill, Report & OS Proofs",
     badge: "SAFE FOR AGENTS & HUMANS",
     summary:
-      "Read-only task-scoped and branch projections, ledger telemetry stats, built-in slim arlog-ops v2.1 skill + CLI ref distribution, Markdown reports, BLAKE3 + Ed25519 attestation verification, deterministic replay, and deny-by-default OS proof/suite execution. Global flags: --workspace <PATH>, --branch <NAME>, and --tz <OFFSET> (--branch/--tz rejected on init/update/skill/machine/key/sync/serve; --workspace rejected on update/serve; --branch rejected on allowlist).",
+      "Read-only task-scoped and branch projections, ledger telemetry stats, built-in slim arlog-ops v2.2 skill + CLI ref distribution, Markdown reports, BLAKE3 + Ed25519 attestation verification, deterministic replay, and deny-by-default env-scrubbed OS proof/suite execution. Global flags: --workspace <PATH>, --branch <NAME>, and --tz <OFFSET> (--branch/--tz rejected on init/update/skill/machine/key/sync/serve; --workspace rejected on update/serve; --branch rejected on allowlist).",
     tags: ["CLI", "status", "--task", "stats", "skill", "report", "md", "verify", "Ed25519", "prove", "suite", "EnvFingerprint", "replay", "tail", "--tz", "timezone"],
     tableHeaders: ["Command", "Purpose", "Key Flags / Behavior"],
     tableRows: [
       {
         col1: "arlog status --task <T> [--max-bytes 512..=8192]",
         col2: "Emit <= 2 KiB task-scoped YAML handoff or JSON TaskContextPacket",
-        col3: "Includes active goal, claim holder (actor@machine_id), spec_path, context_files, depends_on, pending gates/alerts, latest proof/rationale & active decisions",
+        col3: "Includes active goal, completion_gate.required_suite, claim holder (actor@machine_id), spec_path, context_files, depends_on, pending gates/alerts, latest proof/rationale & active decisions",
       },
       {
         col1: "arlog status --handoff",
@@ -123,7 +123,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     badge: "HUMAN-INITIATED ONLY",
     summary:
       "Mutating governance commands reserved strictly for human operators in the local terminal. AI agents must request authorization via arlog_request_human rather than invoking these unilaterally.",
-    tags: ["Tier-2", "HumanCli", "arlog claim", "TASK_CLAIM_VIOLATION", "goal", "approve", "decide", "revoke", "fork", "unhalt", "allowlist", "session", "update"],
+    tags: ["Tier-2", "HumanCli", "arlog claim", "TASK_CLAIM_VIOLATION", "--preset", "goal", "approve", "decide", "revoke", "fork", "unhalt", "allowlist", "session", "update"],
     tableHeaders: ["Command", "Governance Action", "Authority Boundary"],
     tableRows: [
       {
@@ -134,7 +134,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
       {
         col1: "arlog init [--preset rust|node|go|python]",
         col2: "Bootstrap .arlog/ ledger, config.json, and .mcp.json",
-        col3: "[--no-mcp-json] [--mcp-bin BIN]; never run without explicit human approval",
+        col3: "[--no-mcp-json] [--mcp-bin BIN]; presets populate narrow allowlist, proof_suites.default, required_completion_suite: 'default' & stack proof_env.passthrough",
       },
       {
         col1: "arlog allowlist list|add|remove",
@@ -187,17 +187,17 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     id: "arlog-mcp-tools",
     section: "arlog",
     code: "ARLOG_03",
-    title: "MCP v2.1.0 Server — 11 Offline stdio JSON-RPC Tools & --read-only Audit Mode",
+    title: "MCP v2.2.0 Server — 11 Offline stdio JSON-RPC Tools & --read-only Audit Mode",
     badge: "TIER-1 OFFLINE + READ-ONLY AUDIT",
     summary:
-      "Run via `arlog mcp [--read-only] [--default-actor <N>] [--model-id <M>]`. Stays 100% local/offline; enforces additionalProperties: false, <= 128 B identifiers, <= 65,536 B max event size, <= 16,384 B proof output snippet, git-bound STALE_PROOF and cross-machine proof checks, and hot-reloads .arlog/config.json on every call. `--read-only` exposes only the 6 read/audit tools and rejects all writes/proofs.",
-    tags: ["MCP", "JSON-RPC", "offline", "--read-only", "arlog_run_proof", "arlog_run_proof_suite", "arlog_get_audit_digest", "arlog_get_proof_detail", "arlog_get_state", "arlog_append_event", "file_diff", "STALE_PROOF"],
+      "Run via `arlog mcp [--read-only] [--default-actor <N>] [--model-id <M>]`. Stays 100% local/offline; enforces additionalProperties: false, <= 128 B identifiers, <= 65,536 B max event size, <= 16,384 B proof output snippet, required proof suite gates (REQUIRED_SUITE_INCOMPLETE), scrubbed proof_env, git-bound STALE_PROOF and cross-machine proof checks, and hot-reloads .arlog/config.json on every call. `--read-only` exposes only the 6 read/audit tools and rejects all writes/proofs.",
+    tags: ["MCP", "JSON-RPC", "offline", "--read-only", "arlog_run_proof", "arlog_run_proof_suite", "arlog_get_audit_digest", "arlog_get_proof_detail", "env_passed_keys", "arlog_get_state", "completion_gate.required_suite", "arlog_append_event", "file_diff", "STALE_PROOF", "REQUIRED_SUITE_INCOMPLETE"],
     tableHeaders: ["MCP Tool", "Required / Key Parameters", "Contract & Guardrail"],
     tableRows: [
       {
         col1: "arlog_get_state",
         col2: "branch?, task?, max_bytes? (512..=8192), format? ('handoff'|'json'), tail_limit? (0..=100)",
-        col3: "Returns <= 2 KiB task packet (with actor@machine_id claim) or <= 16 KiB branch YAML/JSON (--read-only safe)",
+        col3: "Returns <= 2 KiB task packet (with completion_gate.required_suite & actor@machine_id claim) or <= 16 KiB branch YAML/JSON (--read-only safe)",
       },
       {
         col1: "arlog_verify_chain",
@@ -212,7 +212,7 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
       {
         col1: "arlog_get_proof_detail",
         col2: "branch?, seq (>= 1), offset?, max_bytes? (1..=16384)",
-        col3: "UTF-8-safe byte-ranged inspection of persisted Proof output with BLAKE3 capture provenance (--read-only safe)",
+        col3: "UTF-8-safe byte-ranged inspection of persisted Proof output with BLAKE3 provenance, env_passed_keys & diagnostic hint (--read-only safe)",
       },
       {
         col1: "arlog_append_event",
@@ -255,20 +255,20 @@ export const TOOL_DOC_ENTRIES: readonly DocEntry[] = [
     id: "arlog-claims-handoffs-audit",
     section: "arlog",
     code: "ARLOG_04",
-    title: "Single-Writer Claims, Task Handoffs & Read-Only Audits (v2.1.0)",
+    title: "Single-Writer Claims, Task Handoffs & Read-Only Audits (v2.2.0)",
     badge: "SLIM MCP CORE",
     summary:
-      "arlog v2.1.0 keeps the 11-tool MCP server 100% offline while enriching core primitives with machine provenance: single-writer claims track actor@machine_id across synced hosts, <= 2 KiB task-scoped handoffs prevent context bloat, multi-path file_diff keeps diffs compact, and --read-only MCP audits separate verification from edits.",
-    tags: ["claims", "arlog claim", "TASK_CLAIM_VIOLATION", "--task", "handoff", "file_diff", "--read-only", "audit", "arlog_get_audit_digest"],
+      "arlog v2.2.0 keeps the 11-tool MCP server 100% offline while surfacing completion_gate.required_suite in task handoffs and preserving machine provenance across synced hosts: single-writer claims track actor@machine_id, <= 2 KiB task-scoped handoffs prevent context bloat, multi-path file_diff keeps diffs compact, and --read-only MCP audits separate verification from edits.",
+    tags: ["claims", "arlog claim", "TASK_CLAIM_VIOLATION", "--task", "handoff", "completion_gate.required_suite", "file_diff", "--read-only", "audit", "arlog_get_audit_digest"],
     bullets: [
       "Single-Writer Claims: max 1 active mutating claim per branch via state_update (`claim: { action: 'claim' }`) or Tier-2 `arlog claim <T>`, carrying machine provenance (`actor@machine_id`) across synced hosts; unauthorized writes fail closed with TASK_CLAIM_VIOLATION and COMPLETED/CANCELLED auto-release.",
-      "Task-Scoped Handoffs: call `arlog_get_state(task: '<T>', max_bytes: 512..=8192)` or `arlog status --task <T>` for a <= 2 KiB packet with active goal, claim holder, spec_path, context_files, depends_on, pending gates/alerts, latest proof/rationale, and active decisions.",
+      "Task-Scoped Handoffs: call `arlog_get_state(task: '<T>', max_bytes: 512..=8192)` or `arlog status --task <T>` for a <= 2 KiB packet with active goal, completion_gate.required_suite, claim holder, spec_path, context_files, depends_on, pending gates/alerts, latest proof/rationale, and active decisions.",
       "Multi-Path file_diff Checkpoints: log 1–3 logical checkpoints per task passing either `paths: [...]` or `path` with added/removed counts and concise summary.",
       "Read-Only Audits: run an independent reviewer on `arlog mcp --read-only` (6 read/audit tools only) using `arlog_get_audit_digest` + `arlog_get_proof_detail`; the driver logs findings via `rationale` before applying fixes.",
     ],
     snippetTitle: "Task Claim, Compact Handoff & Read-Only Audit Workflow",
     snippet: `# 1. Tier-2 Human: set goal & inspect compact <= 2 KiB task-scoped handoff
-arlog goal "Ship v2.1.0 verified feature slice"
+arlog goal "Ship v2.2.0 verified feature slice"
 arlog status --task my-feature-slice --max-bytes 2048
 
 # 2. Manage single-writer branch claim from CLI if needed
@@ -282,7 +282,7 @@ arlog mcp --read-only`,
     id: "arlog-e2ee-sync-relay",
     section: "arlog",
     code: "ARLOG_05",
-    title: "Cross-Machine Ed25519 Identity, E2EE ARLOGBN2 Sync & Zero-Knowledge Relay (v2.1.0)",
+    title: "Cross-Machine Ed25519 Identity, E2EE ARLOGBN2 Sync & Zero-Knowledge Relay (v2.2.0)",
     badge: "TIER-2 E2EE SYNC",
     summary:
       "Synchronize execution ledgers across workstations without ever exposing plaintext or private keys. External 0600 keystores (~/.arlog/keystore) hold Ed25519 and E2EE keys strictly outside the repo while signed ARLOGBN2 snapshots (<= 64 MiB) travel over Git orphan refs, a private zero-knowledge HTTP/1.1 + SSE relay (`arlog serve`), or air-gapped bundles.",
@@ -339,22 +339,24 @@ arlog sync watch --relay http://127.0.0.1:8787`,
     id: "arlog-allowlist-exit-codes",
     section: "arlog",
     code: "ARLOG_06",
-    title: "Proof Allowlist, Stale-Proof & Cross-Machine Guards, Timezone & Exit Codes",
-    badge: "DENY-BY-DEFAULT",
+    title: "Proof Policy, Required Suites, Env Scrubbing, Stale-Proof Guards & Exit Codes",
+    badge: "DENY-BY-DEFAULT · v2.2.0",
     summary:
-      "Proof execution blocks shell wrappers (sh, bash, zsh, dash, fish, env, xargs, cmd, pwsh) and captures GitStateBinding + EnvFingerprint before and after each proof so post-proof edits, mid-run mutations, or digest truncations fail closed with STALE_PROOF, while cross-machine env drift flags CROSS_ENV_PROOF_MISMATCH. Configure direct binaries, proof_suites, and display_tz in machine-local .arlog/config.json.",
-    tags: ["config.json", "allowlist", "proof_suites", "STALE_PROOF", "CROSS_ENV_PROOF_MISMATCH", "display_tz", "ARLOG_TZ", "--tz", "exit codes", "security", "sandbox"],
+      "Proof execution blocks shell wrappers (sh, bash, zsh, dash, fish, env, xargs, cmd, pwsh), scrubs host environment variables by default (`proof_env`), enforces `required_completion_suite` (`REQUIRED_SUITE_INCOMPLETE`), and captures GitStateBinding + EnvFingerprint before and after each proof so post-proof edits or mid-run mutations fail closed with STALE_PROOF, while cross-machine env drift flags CROSS_ENV_PROOF_MISMATCH. Configure direct binaries, proof_suites, required_completion_suite, proof_env, and display_tz in machine-local .arlog/config.json.",
+    tags: ["config.json", "allowlist", "proof_suites", "required_completion_suite", "REQUIRED_SUITE_INCOMPLETE", "proof_env", "env_passed_keys", "STALE_PROOF", "CROSS_ENV_PROOF_MISMATCH", "display_tz", "ARLOG_TZ", "--tz", "exit codes", "security", "sandbox"],
     bullets: [
+      "Required Proof Suite Gate: set `required_completion_suite` (e.g. 'default') in .arlog/config.json; missing any required step fails COMPLETED closed with REQUIRED_SUITE_INCOMPLETE unless waived via Tier-2 CLI.",
+      "Host Env Scrubbing: proofs scrub host env by default (`proof_env: { mode: 'scrub', passthrough: [...] }`); inspect `env_passed_keys` and diagnostic `hint` via arlog_get_proof_detail on Proof(RED).",
       "Stale-Proof Guard: finish ALL repository edits before running final proofs; post-proof edits, mid-run mutations, or truncated working-tree digests fail closed with STALE_PROOF unless waived via Tier-2 CLI.",
       "Cross-Machine Proofs: attested remote GREEN proofs on matching clean HEAD are accepted by default (unless require_local_env_proof is set), flagging CROSS_ENV_PROOF_MISMATCH on environment drift.",
       "Display Timezone: ledger events stay canonical UTC; set --tz +07:00, ARLOG_TZ=+07:00, or display_tz in .arlog/config.json for local display.",
       "Exit 0 — Success (Proof(GREEN), prove --allow-red on RED, or clean MCP EOF).",
-      "Exit 1 — Runtime/I/O error, lock timeout, allowlist denial, STALE_PROOF, claim violation, workspace git unavailable, sync transport/timeout, or domain failure.",
+      "Exit 1 — Runtime/I/O error, lock timeout, allowlist denial, STALE_PROOF, REQUIRED_SUITE_INCOMPLETE, claim violation, workspace git unavailable, sync transport/timeout, or domain failure.",
       "Exit 2 — CLI usage error, invalid flags/identifiers/timezone, or ambiguous approve --task.",
       "Exit 3 — Integrity failure (BLAKE3 mismatch, corrupt log, halted branch, Ed25519 signature failure, sync crypto/tamper failure) or Proof(RED) without --allow-red.",
     ],
-    snippetTitle: ".arlog/config.json & Antigravity MCP Config Example",
-    snippet: `# 1. .arlog/config.json (direct binary allowlist + optional display_tz)
+    snippetTitle: ".arlog/config.json (v2.2 Proof Policy) & Antigravity MCP Config Example",
+    snippet: `# 1. .arlog/config.json (allowlist + required_completion_suite + scrubbed proof_env)
 {
   "schema_version": 1,
   "display_tz": "+07:00",
@@ -362,6 +364,17 @@ arlog sync watch --relay http://127.0.0.1:8787`,
     { "program": "cargo", "allowed_arg_prefixes": ["fmt", "clippy", "test", "check"], "timeout_secs": 300 },
     { "program": "npm", "allowed_arg_prefixes": ["--prefix", "run"], "timeout_secs": 180 }
   ],
+  "proof_suites": {
+    "default": [
+      { "program": "cargo", "args": ["fmt", "--all", "--", "--check"], "timeout_secs": 60 },
+      { "program": "cargo", "args": ["test", "--workspace"], "timeout_secs": 300 }
+    ]
+  },
+  "required_completion_suite": "default",
+  "proof_env": {
+    "mode": "scrub",
+    "passthrough": ["CARGO_TARGET_DIR", "RUSTUP_TOOLCHAIN", "SCCACHE_DIR"]
+  },
   "custom_redact_patterns": [],
   "lock_timeout_secs": 5,
   "log_rotation_bytes": 5242880
@@ -442,17 +455,17 @@ arlog sync watch --relay http://127.0.0.1:8787`,
     tags: ["install", "skills", "global", "antigravity", "codex", "claude"],
     bullets: [
       "Default install target: ~/.gemini/config/skills/<skill-name>/SKILL.md (override with --skills-dir).",
-      "5 workflow skills ship via agent-skills-v2.1.0.tar.gz across Linux, macOS, and WSL; arlog-ops v2.1 (SKILL.md + references/cli.md) ships inside the arlog binary via `arlog skill install`.",
+      "5 workflow skills ship via agent-skills-v2.2.0.tar.gz across Linux, macOS, and WSL; arlog-ops v2.2 (SKILL.md + references/cli.md) ships inside the static-PIE arlog binary via `arlog skill install`.",
       "Remove shadowed repo-local .agents/skills/ copies once global skills are installed so updates propagate everywhere.",
     ],
     snippetTitle: "Install Global Workflow Skills & Built-In arlog-ops",
-    snippet: `# Linux x86_64 full bundle (arlog binary + 5 workflow skills + auto arlog skill install)
+    snippet: `# Linux x86_64 full bundle (static-PIE arlog binary + 5 workflow skills + auto arlog skill install)
 ./install.sh --bin-dir "$HOME/.local/bin" --skills-dir "$HOME/.gemini/config/skills"
 
 # Portable workflow skills-only install (macOS / ARM64 / custom agents dir)
 ./install.sh --skills-only --skills-dir "$HOME/.agents/skills"
 
-# Install arlog-ops v2.1 (SKILL.md + references/cli.md) directly from arlog v2.1.0
+# Install arlog-ops v2.2 (SKILL.md + references/cli.md) directly from arlog v2.2.0
 arlog skill install --gemini --force`,
   },
 
@@ -524,7 +537,7 @@ arlog skill install --gemini --force`,
     snippet: `# Run full repository quality gates (bundle verify + TS + Rust + deploy tests)
 ./scripts/quality-gates.sh
 
-# Refresh packaged arlog v2.1.0 + workflow skills bundle after updating tools
+# Refresh packaged arlog v2.2.0 + workflow skills bundle after updating tools
 bash scripts/package-arlog-bundle.sh --build
 
 # Pull and atomically swap latest verified release on VPS (with rollback backup)

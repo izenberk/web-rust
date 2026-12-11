@@ -60,7 +60,7 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
   it("keeps DEFAULT_BUNDLE_MANIFEST in exact SHA-256 & byte-size parity with public/downloads/manifest.json", () => {
     const parsed = parseBundleManifest(committedManifest as unknown);
     expect(parsed).not.toBeNull();
-    expect(parsed?.arlog_version).toBe("2.1.0");
+    expect(parsed?.arlog_version).toBe("2.2.0");
     expect(parsed?.arlog_version).toBe(DEFAULT_BUNDLE_MANIFEST.arlog_version);
     expect(parsed?.artifacts).toEqual(DEFAULT_BUNDLE_MANIFEST.artifacts);
     expect(parsed?.skills).toEqual(DEFAULT_BUNDLE_MANIFEST.skills);
@@ -161,8 +161,14 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
     const readOnlyMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "--read-only");
     expect(readOnlyMatches.length).toBeGreaterThan(0);
 
-    // v2.1.0 cross-machine identity, E2EE ARLOGBN2 sync, and zero-knowledge relay oracles
-    for (const v21Term of [
+    // v2.2.0 proof policy gates, env scrubbing, stack presets & v2.1+ cross-machine E2EE sync oracles
+    for (const v22Term of [
+      "required_completion_suite",
+      "REQUIRED_SUITE_INCOMPLETE",
+      "proof_env",
+      "env_passed_keys",
+      "completion_gate.required_suite",
+      "--preset",
       "arlog machine",
       "arlog key",
       "arlog sync",
@@ -171,10 +177,10 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
       "Ed25519",
       "CROSS_ENV_PROOF_MISMATCH",
     ]) {
-      expect(filterDocEntries(TOOL_DOC_ENTRIES, "arlog", v21Term).length).toBeGreaterThan(0);
+      expect(filterDocEntries(TOOL_DOC_ENTRIES, "arlog", v22Term).length).toBeGreaterThan(0);
     }
 
-    // Removed v1.3.x orchestration ceremony terms must not appear in v2.1.0 docs
+    // Removed v1.3.x orchestration ceremony terms must not appear in v2.2.0 docs
     for (const removed of [
       "master_autonomous",
       "arlog mode",

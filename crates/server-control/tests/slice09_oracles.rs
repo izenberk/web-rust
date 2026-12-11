@@ -277,8 +277,8 @@ fn oracle_7_dbeaver_download_hero_and_308_legacy_redirects() {
         assert_eq!(st_t, 200);
         assert!(body_t.contains("id=\"dl-hero\""));
         assert!(body_t.contains("id=\"dl-primary-btn\""));
-        assert!(body_t.contains("/downloads/arlog-v2.1.0-linux-x86_64-bundle.tar.gz"));
-        assert!(body_t.contains("/downloads/agent-skills-v2.1.0.tar.gz"));
+        assert!(body_t.contains("/downloads/arlog-v2.2.0-linux-x86_64-bundle.tar.gz"));
+        assert!(body_t.contains("/downloads/agent-skills-v2.2.0.tar.gz"));
         assert!(body_t.contains("/downloads/install.sh"));
 
         for (legacy, target) in [

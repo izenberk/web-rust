@@ -1,26 +1,26 @@
 {
   "schema_version": 1,
-  "bundle_version": "2.1.0",
-  "arlog_version": "2.1.0",
-  "generated_utc": "2026-12-10T10:17:43Z",
+  "bundle_version": "2.2.0",
+  "arlog_version": "2.2.0",
+  "generated_utc": "2026-12-11T08:59:56Z",
   "artifacts": [
     {
       "id": "arlog-bundle-linux-x86_64",
-      "filename": "arlog-v2.1.0-linux-x86_64-bundle.tar.gz",
-      "url": "/downloads/arlog-v2.1.0-linux-x86_64-bundle.tar.gz",
-      "platform": "linux-x86_64 (glibc)",
+      "filename": "arlog-v2.2.0-linux-x86_64-bundle.tar.gz",
+      "url": "/downloads/arlog-v2.2.0-linux-x86_64-bundle.tar.gz",
+      "platform": "linux-x86_64 (static-pie)",
       "kind": "full_bundle",
-      "size_bytes": 2938977,
-      "sha256": "de6c71615804019188581954ac11c3366a34e9db4a2f4f58278188fd0849af9c"
+      "size_bytes": 3058033,
+      "sha256": "7989139accbfd4414b5eb70d99122037f4c7a645b681fa13e4b4bd766dbc9281"
     },
     {
       "id": "agent-skills-portable",
-      "filename": "agent-skills-v2.1.0.tar.gz",
-      "url": "/downloads/agent-skills-v2.1.0.tar.gz",
+      "filename": "agent-skills-v2.2.0.tar.gz",
+      "url": "/downloads/agent-skills-v2.2.0.tar.gz",
       "platform": "any OS (Linux / macOS / WSL)",
       "kind": "skills_only",
-      "size_bytes": 11664,
-      "sha256": "b19cf4c595b6f0a689d96b3822d5c244bfbbeb2c03830be235c94c15c7aca73c"
+      "size_bytes": 11662,
+      "sha256": "51502f816cf2f2fa2e50eb8fa6603b44629d9aaa6922239840aaf45520e92a1a"
     },
     {
       "id": "arlog-installer-sh",
@@ -29,7 +29,7 @@
       "platform": "POSIX bash + curl + sha256sum",
       "kind": "installer",
       "size_bytes": 3802,
-      "sha256": "5ff27db0f1dbb90657122faddc2e06def4e7d541ec0ac9959995858ebb17bbc4"
+      "sha256": "736c323b414e19f5b7dd702990e27d473a2679379e07f6e2f64a2a00f4bac7ec"
     }
   ],
   "skills": [

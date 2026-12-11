@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deterministic packager and verifier for the Mission Control `/arlog` AI Tooling bundle
-# (arlog v2.1.0 Linux x86_64 binary with built-in arlog-ops skill + 5 workflow skills).
+# (arlog v2.2.0 static-PIE Linux x86_64 binary with built-in arlog-ops skill + 5 workflow skills).
 #
 # Usage:
 #   bash scripts/package-arlog-bundle.sh --build [--arlog-bin PATH] [--skills-dir PATH]
@@ -11,8 +11,8 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 OUT_DIR="${REPO_ROOT}/web-ui/public/downloads"
 
-BUNDLE_VERSION="2.1.0"
-ARLOG_VERSION="2.1.0"
+BUNDLE_VERSION="2.2.0"
+ARLOG_VERSION="2.2.0"
 FULL_ARCHIVE="arlog-v${ARLOG_VERSION}-linux-x86_64-bundle.tar.gz"
 SKILLS_ARCHIVE="agent-skills-v${BUNDLE_VERSION}.tar.gz"
 INSTALLER_NAME="install.sh"
@@ -154,7 +154,7 @@ Packaged from Rust Systems Mission Control (\`/arlog\` & \`/docs\`).
   - \`redteam-review\` — Adversarial auditor & edge-case oracle generator
   - \`session-handoff\` — Compact cross-session state compressor
 $(if [[ "${kind}" == "full-linux-x86_64" ]]; then
-  echo "- \`bin/arlog\`: Linux x86_64 \`arlog\` v${ARLOG_VERSION} CLI + stdio MCP server binary (includes built-in \`arlog-ops\` skill installed via \`arlog skill install\`)"
+  echo "- \`bin/arlog\`: Static-PIE Linux x86_64 \`arlog\` v${ARLOG_VERSION} CLI + stdio MCP server binary (includes built-in \`arlog-ops\` skill installed via \`arlog skill install\`)"
 else
   echo "- Note: \`arlog-ops\` ships inside the \`arlog\` v${ARLOG_VERSION} repository/binary. Install it with \`arlog skill install --gemini\` (or \`--claude\` / \`--codex\` / \`--project\` / \`--dir <PATH>\`)."
 fi)
@@ -371,7 +371,7 @@ build_bundle() {
   write_inner_install_script "${full_dir}/install.sh" "1"
   write_bundle_readme "${full_dir}/README.md" "full-linux-x86_64"
 
-  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 2026-12-10 00:00:00' \
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 2026-12-11 00:00:00' \
     -C "${tmp_stage}" -cf - "arlog-v${ARLOG_VERSION}-linux-x86_64-bundle" \
     | gzip -9 -n > "${OUT_DIR}/${FULL_ARCHIVE}"
 
@@ -382,7 +382,7 @@ build_bundle() {
   write_inner_install_script "${skills_stage}/install.sh" "0"
   write_bundle_readme "${skills_stage}/README.md" "skills-only"
 
-  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 2026-12-10 00:00:00' \
+  tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 2026-12-11 00:00:00' \
     -C "${tmp_stage}" -cf - "agent-skills-v${BUNDLE_VERSION}" \
     | gzip -9 -n > "${OUT_DIR}/${SKILLS_ARCHIVE}"
 
@@ -437,7 +437,7 @@ manifest = {
             "id": "arlog-bundle-linux-x86_64",
             "filename": full_arc,
             "url": f"/downloads/{full_arc}",
-            "platform": "linux-x86_64 (glibc)",
+            "platform": "linux-x86_64 (static-pie)",
             "kind": "full_bundle",
             "size_bytes": full_sz,
             "sha256": full_sha,
