@@ -1,49 +1,75 @@
 ---
 slug: agent-skills
 category: skill
-name: Global Agent Skills (5-Stage Workflow + arlog-ops)
-tagline: Portable spec-driven engineering skills governing requirements, JIT specs, fail-closed builds, and red-team audits—paired with arlog v2.2.0's built-in arlog-ops skill.
-version: 2.2.0
-summary: Five composable workflow SKILL.md modules packaged in agent-skills-v2.2.0.tar.gz, paired with the slim arlog-ops v2.2 skill and references/cli.md shipped directly inside the static-PIE arlog v2.2.0 binary.
-install_snippet: curl -fsSL https://izenberk.com/downloads/install.sh | bash -s -- --base-url https://izenberk.com --mode skills-only
+name: Global Agent Skills (5 Phases + arlog-ops)
+tagline: Six portable spec-driven engineering skills packaged in agent-skills-v2.3.2.tar.gz — 5 sequential workflow phases plus 1 cross-cutting arlog-ops v2.3 skill.
+version: 2.3.2
+summary: Six composable SKILL.md modules packaged in agent-skills-v2.3.2.tar.gz (5 sequential engineering phases + 1 cross-cutting arlog-ops v2.3 skill with references/cli.md), installed via a hardened HTTPS-first Bash installer.
+install_snippet: curl -fsSL https://izenberk.com/downloads/install.sh | bash -s -- --base-url https://izenberk.com
 sort_order: 20
 ---
 
-## Five-Stage Workflow + Built-In `arlog-ops`
+## Architecture: 5 Sequential Phases + 1 Cross-Cutting Skill
 
-Every feature in this repository moves through a repeatable gate sequence so design trade-offs are settled before code exists and verified adversarially before release. In `arlog` v2.2.0, **`arlog-ops` v2.2 (slim `SKILL.md` + `references/cli.md`) ships directly inside the static-PIE `arlog` binary** (`arlog skill install`), while the **5 workflow skills** ship in the portable `agent-skills-v2.2.0.tar.gz` archive:
+The Global Agent Skills suite (`agent-skills-v2.3.2.tar.gz`) separates feature delivery into **5 Sequential Phases** supported continuously by **1 Cross-Cutting Execution Ledger Skill (`arlog-ops`)**. You can [inspect every `SKILL.md` below](#inspect-skills) before installing.
 
-| Stage | Skill | Distribution & Core Invariants |
+### 5 Sequential Engineering Phases
+
+| Phase | Skill | Core Role & Invariants |
 | :--- | :--- | :--- |
-| **Cross-Cutting** | `arlog-ops` | **Built into `arlog` v2.2.0 (`arlog skill install`)** — Single source of truth for 11 offline MCP tools, task-scoped handoffs (`<= 2 KiB` with `completion_gate.required_suite`), single-writer branch claims with machine provenance (`actor@machine_id`, `TASK_CLAIM_VIOLATION`), multi-path `file_diff`, required proof suites (`REQUIRED_SUITE_INCOMPLETE`), env-scrubbed OS proofs (`proof_env` / `env_passed_keys`), git-bound stale-proof & cross-machine proof guards, read-only audit digests, and Tier-2 human/sync escalations |
-| **Phase 1** | `req-analyzer` | **Packaged workflow skill** — Interrogates vague ideas across 5 axes (Goals, Trust, Invariants, Bounds, Failure Policy) into a locked Requirements Brief with zero premature code |
-| **Phase 2** | `jit-spec` | **Packaged workflow skill** — Converts a settled brief into a dense technical spec with compile-time upper bounds, failure matrix, and falsifiable acceptance oracles |
-| **Phase 3** | `spec-implement` | **Packaged workflow skill** — Implements an agent-delegated slice strictly from a `LOCKED` spec while honoring `AGENTS.md` write boundaries and running full quality gates |
-| **Phase 4** | `redteam-review` | **Packaged workflow skill** — Adversarially audits diffs against spec caps, concurrency hazards, XSS/traversal inputs, and missing edge-case tests; pairs cleanly with `arlog mcp --read-only` (`arlog_get_audit_digest` + `arlog_get_proof_detail`) |
-| **Phase 5** | `session-handoff` | **Packaged workflow skill** — Compresses settled state, rejected paths, and exact next steps before switching machines or context windows |
+| **Phase 1** | `req-analyzer` | Interrogates vague ideas across 5 systems axes (Goals, Trust, Invariants, Bounds, Failure Policy) into a frozen Requirements Brief (`docs/briefs/`) with zero premature code |
+| **Phase 2** | `jit-spec` | Converts a settled brief into a dense, falsifiable technical spec (`docs/specs/`) with compile-time caps, failure matrix, and deterministic acceptance oracles |
+| **Phase 3** | `spec-implement` | Implements an agent-delegated slice strictly from a `LOCKED` spec while honoring `AGENTS.md` write boundaries, zero unapproved deps, and full quality gates |
+| **Phase 4** | `redteam-review` | Adversarially audits code and diffs against locked spec bounds, concurrency hazards, security invariants, and missing edge-case oracles; pairs with `arlog mcp --read-only` |
+| **Phase 5** | `session-handoff` | Compresses settled state, verified proofs, rejected dead-ends, and the exact next resume step into a compact 40–70 line handoff note |
 
-## Installation
+### 1 Cross-Cutting Execution Ledger Skill
 
-### 1. Full Linux `x86_64` Bundle (`arlog` + all skills automatically)
+| Scope | Skill | Included Files & Invariants |
+| :--- | :--- | :--- |
+| **Cross-Cutting** | `arlog-ops` | Includes both `SKILL.md` and `references/cli.md` synced to `arlog v2.3` — governs session handoffs (`<= 2 KiB` task packets), single-writer claims (`actor@machine`), Tier-2 policy seals (`CONFIG_SEAL_MISMATCH`), env-scrubbed OS proofs (`proof_env` / `NO_COLOR=1`), read-only audits (`arlog_get_audit_digest` + `arlog_get_proof_detail`), and human/sync escalations |
 
-The full installer downloads `arlog-v2.2.0-linux-x86_64-bundle.tar.gz`, verifies SHA-256, installs the 5 workflow skills, installs the static-PIE `arlog` v2.2.0 binary, and automatically runs `arlog skill install --dir <SKILLS_DIR> --force` to install `arlog-ops/SKILL.md` and `arlog-ops/references/cli.md`:
+## Installation (Bash: Linux / macOS / WSL)
+
+The web installer (`install.sh`, **Bash: Linux / macOS / WSL**) enforces `--proto '=https'` by default, validates all CLI flag values fail-closed, verifies `agent-skills-v2.3.2.tar.gz` against [SHA256SUMS](/downloads/SHA256SUMS), and installs all 6 skills cleanly.
 
 ```bash
+# Default target (~/.gemini/config/skills — Antigravity / Gemini)
 curl -fsSL https://izenberk.com/downloads/install.sh | bash -s -- \
   --base-url https://izenberk.com
 ```
 
-### 2. Portable Workflow Skills + Built-In `arlog-ops` (Any OS)
+### Target Other Agent Tools (`--skills-dir`)
 
-The portable workflow archive (`agent-skills-v2.2.0.tar.gz`) works on Linux, macOS, and WSL. Download it from [/tools/arlog](/tools/arlog) or install the 5 workflow skills and then install `arlog-ops` from your `arlog` binary:
+Override `--skills-dir` to install the exact same 6 skills for Claude Code, Codex CLI, or a project-local repository directory:
 
 ```bash
-# Install the 5 portable workflow skills
+# Claude Code (~/.claude/skills)
 curl -fsSL https://izenberk.com/downloads/install.sh | bash -s -- \
   --base-url https://izenberk.com \
-  --mode skills-only \
-  --skills-dir ~/.gemini/config/skills
+  --skills-dir "$HOME/.claude/skills"
 
-# Install arlog-ops v2.2 (SKILL.md + references/cli.md) directly from arlog v2.2.0
-arlog skill install --gemini --force
+# Codex CLI (~/.codex/skills)
+curl -fsSL https://izenberk.com/downloads/install.sh | bash -s -- \
+  --base-url https://izenberk.com \
+  --skills-dir "$HOME/.codex/skills"
+
+# Project-local skills (<repo>/.agents/skills)
+curl -fsSL https://izenberk.com/downloads/install.sh | bash -s -- \
+  --base-url https://izenberk.com \
+  --skills-dir "./.agents/skills"
+```
+
+### Direct Downloads & Checksums
+
+- **Skills Tarball (6 skills):** [agent-skills-v2.3.2.tar.gz](/downloads/agent-skills-v2.3.2.tar.gz)
+- **Bash Installer (Linux / macOS / WSL):** [install.sh](/downloads/install.sh)
+- **Checksums & Manifest:** [SHA256SUMS](/downloads/SHA256SUMS) · [manifest.json](/downloads/manifest.json)
+
+## Preventing `arlog-ops` Version Drift
+
+`agent-skills-v2.3.2.tar.gz` bundles the `arlog-ops` skill matching `arlog v2.3` (`SKILL.md` + `references/cli.md`) so fresh environments work immediately. Once you have the `arlog` CLI installed (see [/tools/arlog](/tools/arlog)), you can re-sync `arlog-ops` to match your exact installed `arlog` binary at any time:
+
+```bash
+arlog skill install --gemini --force   # or --claude | --codex | --project
 ```

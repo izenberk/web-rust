@@ -170,11 +170,13 @@ fn oracle_5_and_6_editorial_isolation_seo_and_lab_baseline() {
                 "/rss.xml",
                 "/articles/arlog-v2-1-zero-knowledge-e2ee-ledger-sync",
             ),
-            ("/assets/editorial-v6.css", "@view-transition"),
-            ("/assets/editorial-v6.css", "#c5a880"),
-            ("/assets/editorial-v6.css", "#121926"),
-            ("/assets/editorial-v6.css", "max-width: 860px"),
-            ("/assets/editorial-v3.js", "enhanceProseCodeBlocks"),
+            ("/assets/editorial-v7.css", "@view-transition"),
+            ("/assets/editorial-v7.css", "#c5a880"),
+            ("/assets/editorial-v7.css", "#121926"),
+            ("/assets/editorial-v7.css", "max-width: 860px"),
+            ("/assets/editorial-v7.css", ".skill-preview-card"),
+            ("/assets/editorial-v4.js", "enhanceProseCodeBlocks"),
+            ("/assets/editorial-v4.js", "data-copy-target"),
             ("/assets/studio-v2.js", "parseMarkdownToBlocks"),
             ("/assets/studio-v2.js", "focusFirstBodyLine"),
             ("/assets/studio-v2.js", "isImeEnter"),
@@ -277,9 +279,20 @@ fn oracle_7_dbeaver_download_hero_and_308_legacy_redirects() {
         assert_eq!(st_t, 200);
         assert!(body_t.contains("id=\"dl-hero\""));
         assert!(body_t.contains("id=\"dl-primary-btn\""));
-        assert!(body_t.contains("/downloads/arlog-v2.2.0-linux-x86_64-bundle.tar.gz"));
-        assert!(body_t.contains("/downloads/agent-skills-v2.2.0.tar.gz"));
+        assert!(body_t.contains("https://github.com/izenberk/arlog/releases/tag/v2.3.2"));
+        assert!(body_t.contains("/downloads/agent-skills-v2.3.2.tar.gz"));
         assert!(body_t.contains("/downloads/install.sh"));
+        assert!(body_t.contains("Bash (Linux / macOS / WSL)"));
+
+        let (st_sk, _, body_sk) = raw_http(
+            addr,
+            "GET /tools/agent-skills HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_sk, 200);
+        assert!(body_sk.contains("id=\"inspect-skills\""));
+        assert!(body_sk.contains("id=\"skill-src-arlog-ops\""));
+        assert!(body_sk.contains("arlog skill install --gemini --force"));
 
         for (legacy, target) in [
             ("/arlog", "/tools/arlog"),

@@ -1,13 +1,22 @@
 #!/usr/bin/env bash
-# Pull-only VPS release updater for Mission Control (Spec 06).
+# Pull-only VPS release updater for Mission Control (Spec 06 & Spec 19).
+# Safe for unattended systemd timer polling:
+#   - Exclusive non-blocking flock guard prevents overlapping runs
+#   - Idempotent SHA-256 check skips binary download & restart when already up to date
+#   - Automatic rollback (AUTO_ROLLBACK=1 default) + failed-SHA quarantine prevents crash-loops
+#
 # Usage:
 #   GITHUB_REPO=owner/repo ./ops/scripts/deploy-pull.sh [vX.Y.Z | latest]
 #
+# Environment toggles:
+#   FORCE_DEPLOY=1    Bypass idempotent SHA-256 skip & failed-release quarantine (default: 0)
+#   AUTO_ROLLBACK=0   Disable automatic rollback on failed restart/healthcheck (default: 1)
+#
 # Exit codes:
-#   0 = Deployed & /health verified
+#   0 = Deployed & /health verified, already up to date, quarantined skip, or lock held
 #   1 = Invalid config/input or download/API failure (live binary untouched)
 #   2 = SHA256 format or integrity mismatch (live binary untouched)
-#   3 = Restart failed or /health failed all retries after swap (rollback instructions printed)
+#   3 = Restart failed or /health failed all retries after swap (auto-rollback attempted if enabled)
 
 set -euo pipefail
 umask 077
@@ -37,6 +46,8 @@ HEALTH_HOST="${HEALTH_HOST:-127.0.0.1}"
 SYSTEMCTL_BIN="${SYSTEMCTL_BIN:-/usr/bin/systemctl}"
 USE_SUDO="${USE_SUDO:-1}"
 ALLOW_INSECURE_HTTP="${ALLOW_INSECURE_HTTP:-0}"
+FORCE_DEPLOY="${FORCE_DEPLOY:-0}"
+AUTO_ROLLBACK="${AUTO_ROLLBACK:-1}"
 
 TAG="${1:-latest}"
 if [[ $# -gt 1 ]]; then
@@ -44,9 +55,19 @@ if [[ $# -gt 1 ]]; then
   exit 1
 fi
 
-# 1. Validate all inputs, host/port config, and optional token BEFORE any network call or swap.
+# 1. Validate all inputs, host/port config, toggles, and optional token BEFORE any network call or swap.
 if [[ ! "${APP_NAME}" =~ ^[a-z0-9][a-z0-9_-]{0,31}$ ]]; then
   echo "ERROR: invalid APP_NAME '${APP_NAME}'" >&2
+  exit 1
+fi
+
+if [[ "${FORCE_DEPLOY}" != "0" && "${FORCE_DEPLOY}" != "1" ]]; then
+  echo "ERROR: FORCE_DEPLOY must be '0' or '1'" >&2
+  exit 1
+fi
+
+if [[ "${AUTO_ROLLBACK}" != "0" && "${AUTO_ROLLBACK}" != "1" ]]; then
+  echo "ERROR: AUTO_ROLLBACK must be '0' or '1'" >&2
   exit 1
 fi
 
@@ -217,8 +238,20 @@ fi
 
 readonly BIN_ASSET="${APP_NAME}-linux-x86_64"
 readonly SHA_ASSET="${APP_NAME}-linux-x86_64.sha256"
+readonly LOCK_FILE="${OPT_DIR}/deploy.lock"
+readonly FAILED_SHA_FILE="${OPT_DIR}/.failed-release.sha256"
 
 mkdir -p "${OPT_DIR}/tmp"
+
+# 2. Acquire exclusive non-blocking lock so overlapping systemd timer ticks never race.
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"${LOCK_FILE}"
+  if ! flock -n 9; then
+    echo "==> Another deploy-pull.sh process holds ${LOCK_FILE}; skipping overlapping run."
+    exit 0
+  fi
+fi
+
 WORK_DIR="$(mktemp -d "${OPT_DIR}/tmp/release.XXXXXX")"
 
 cleanup() {
@@ -384,6 +417,27 @@ if not pat.match(lines[0]):
   exit 2
 fi
 
+REMOTE_SHA="$(awk '{print tolower($1)}' "${WORK_DIR}/${SHA_ASSET}")"
+
+# 3. Unattended safety: skip quarantined broken releases & skip identical live binaries BEFORE downloading binary.
+if [[ "${FORCE_DEPLOY}" != "1" ]]; then
+  if [[ -f "${FAILED_SHA_FILE}" && -r "${FAILED_SHA_FILE}" ]]; then
+    FAILED_SHA="$(awk 'NR==1 {print tolower($1); exit}' "${FAILED_SHA_FILE}")"
+    if [[ -n "${FAILED_SHA}" && "${FAILED_SHA}" == "${REMOTE_SHA}" ]]; then
+      echo "WARN: skipping quarantined release sha256=${REMOTE_SHA} (previously failed deploy/healthcheck); publish a newer release or re-run with FORCE_DEPLOY=1" >&2
+      exit 0
+    fi
+  fi
+
+  if [[ -f "${OPT_DIR}/app" && -r "${OPT_DIR}/app" ]]; then
+    CURRENT_SHA="$(sha256sum "${OPT_DIR}/app" | awk '{print tolower($1)}')"
+    if [[ "${CURRENT_SHA}" == "${REMOTE_SHA}" ]]; then
+      echo "==> Already up to date (sha256=${REMOTE_SHA}); skipping binary download and service restart."
+      exit 0
+    fi
+  fi
+fi
+
 echo "==> Downloading ${BIN_ASSET}"
 if ! curl_fetch_bounded "${BIN_URL}" "${WORK_DIR}/${BIN_ASSET}" "${MAX_BINARY_BYTES}" "application/octet-stream"; then
   echo "ERROR: failed to download ${BIN_ASSET}" >&2
@@ -396,6 +450,51 @@ if ! (cd "${WORK_DIR}" && sha256sum -c --strict "${SHA_ASSET}"); then
   exit 2
 fi
 
+HEALTH_URL="http://${HEALTH_HOST}:${PORT}/health"
+
+restart_service() {
+  if [[ "${USE_SUDO}" == "1" ]]; then
+    sudo -n "${SYSTEMCTL_BIN}" restart "${APP_NAME}" 9>&-
+  else
+    "${SYSTEMCTL_BIN}" restart "${APP_NAME}" 9>&-
+  fi
+}
+
+check_health() {
+  local label="$1"
+  local attempt
+  echo "==> Running ${label} healthcheck (${HEALTH_URL}, ${HEALTH_RETRIES} attempts)"
+  for attempt in $(seq 1 "${HEALTH_RETRIES}"); do
+    if curl -q -fsS \
+        --globoff \
+        --proto "=http" \
+        --max-redirs 0 \
+        --connect-timeout "${HEALTH_TIMEOUT_SEC}" \
+        --max-time "${HEALTH_TIMEOUT_SEC}" \
+        --max-filesize "${MAX_HEALTH_BYTES}" \
+        -- "${HEALTH_URL}" 2>/dev/null | python3 -c '
+import json, sys
+limit = int(sys.argv[1])
+data = sys.stdin.buffer.read(limit + 1)
+if len(data) > limit:
+    sys.exit(1)
+try:
+    doc = json.loads(data.decode("utf-8"))
+except (UnicodeDecodeError, json.JSONDecodeError):
+    sys.exit(1)
+sys.exit(0 if isinstance(doc, dict) and doc.get("status") == "ok" else 1)
+' "${MAX_HEALTH_BYTES}"; then
+      echo "==> ${label} healthcheck succeeded on attempt ${attempt}/${HEALTH_RETRIES}"
+      return 0
+    fi
+    echo "WARN: ${label} healthcheck attempt ${attempt}/${HEALTH_RETRIES} failed" >&2
+    if [[ "${attempt}" -lt "${HEALTH_RETRIES}" ]]; then
+      sleep "${HEALTH_RETRY_DELAY_SEC}"
+    fi
+  done
+  return 1
+}
+
 print_rollback_guidance() {
   if [[ -f "${OPT_DIR}/app.prev" ]]; then
     echo "ROLLBACK COMMAND:" >&2
@@ -403,6 +502,36 @@ print_rollback_guidance() {
   else
     echo "NOTE: no previous ${OPT_DIR}/app.prev backup existed (initial install)." >&2
   fi
+}
+
+record_failed_sha() {
+  printf '%s\n' "${REMOTE_SHA}" > "${WORK_DIR}/failed.sha256"
+  chmod 0600 "${WORK_DIR}/failed.sha256"
+  mv -f "${WORK_DIR}/failed.sha256" "${FAILED_SHA_FILE}"
+}
+
+handle_deploy_failure() {
+  local reason="$1"
+  echo "ERROR: ${reason}" >&2
+  record_failed_sha
+
+  if [[ "${AUTO_ROLLBACK}" == "1" && -f "${OPT_DIR}/app.prev" ]]; then
+    echo "==> AUTO_ROLLBACK=1: restoring ${OPT_DIR}/app.prev -> ${OPT_DIR}/app (quarantined sha256=${REMOTE_SHA})" >&2
+    mv -f "${OPT_DIR}/app.prev" "${OPT_DIR}/app"
+    if restart_service; then
+      if check_health "auto-rollback"; then
+        echo "==> AUTO-ROLLBACK SUCCEEDED: previous binary restored and healthy." >&2
+        exit 3
+      fi
+      echo "ERROR: AUTO-ROLLBACK restarted ${APP_NAME} but healthcheck still failed." >&2
+    else
+      echo "ERROR: AUTO-ROLLBACK failed to restart ${APP_NAME}." >&2
+    fi
+    exit 3
+  fi
+
+  print_rollback_guidance
+  exit 3
 }
 
 # Atomic rollback backup (staged inside WORK_DIR so EXIT trap cleans up on ENOSPC) + atomic binary swap.
@@ -417,52 +546,14 @@ chmod 0755 "${WORK_DIR}/${BIN_ASSET}"
 mv -f "${WORK_DIR}/${BIN_ASSET}" "${OPT_DIR}/app"
 
 echo "==> Restarting systemd service (${APP_NAME})"
-if [[ "${USE_SUDO}" == "1" ]]; then
-  if ! sudo -n "${SYSTEMCTL_BIN}" restart "${APP_NAME}"; then
-    echo "ERROR: failed to restart ${APP_NAME} via sudo -n ${SYSTEMCTL_BIN}" >&2
-    print_rollback_guidance
-    exit 3
-  fi
-else
-  if ! "${SYSTEMCTL_BIN}" restart "${APP_NAME}"; then
-    echo "ERROR: failed to restart ${APP_NAME} via ${SYSTEMCTL_BIN}" >&2
-    print_rollback_guidance
-    exit 3
-  fi
+if ! restart_service; then
+  handle_deploy_failure "failed to restart ${APP_NAME} via ${SYSTEMCTL_BIN}"
 fi
 
-HEALTH_URL="http://${HEALTH_HOST}:${PORT}/health"
+if check_health "post-deploy"; then
+  rm -f "${FAILED_SHA_FILE}"
+  echo "==> Deploy succeeded (sha256=${REMOTE_SHA}): ${HEALTH_URL} returned healthy status"
+  exit 0
+fi
 
-echo "==> Running post-deploy healthcheck (${HEALTH_URL}, ${HEALTH_RETRIES} attempts)"
-for attempt in $(seq 1 "${HEALTH_RETRIES}"); do
-  if curl -q -fsS \
-      --globoff \
-      --proto "=http" \
-      --max-redirs 0 \
-      --connect-timeout "${HEALTH_TIMEOUT_SEC}" \
-      --max-time "${HEALTH_TIMEOUT_SEC}" \
-      --max-filesize "${MAX_HEALTH_BYTES}" \
-      -- "${HEALTH_URL}" 2>/dev/null | python3 -c '
-import json, sys
-limit = int(sys.argv[1])
-data = sys.stdin.buffer.read(limit + 1)
-if len(data) > limit:
-    sys.exit(1)
-try:
-    doc = json.loads(data.decode("utf-8"))
-except (UnicodeDecodeError, json.JSONDecodeError):
-    sys.exit(1)
-sys.exit(0 if isinstance(doc, dict) and doc.get("status") == "ok" else 1)
-' "${MAX_HEALTH_BYTES}"; then
-    echo "==> Deploy succeeded: ${HEALTH_URL} returned healthy status on attempt ${attempt}/${HEALTH_RETRIES}"
-    exit 0
-  fi
-  echo "WARN: healthcheck attempt ${attempt}/${HEALTH_RETRIES} failed" >&2
-  if [[ "${attempt}" -lt "${HEALTH_RETRIES}" ]]; then
-    sleep "${HEALTH_RETRY_DELAY_SEC}"
-  fi
-done
-
-echo "ERROR: healthcheck failed after ${HEALTH_RETRIES} attempts against ${HEALTH_URL}" >&2
-print_rollback_guidance
-exit 3
+handle_deploy_failure "healthcheck failed after ${HEALTH_RETRIES} attempts against ${HEALTH_URL}"

@@ -182,11 +182,7 @@ fn oracle_1_explicit_spa_routes_and_fail_closed_404_405() {
 fn oracle_2_prefix_scoped_download_helpers_and_live_bundle_serving() {
     // Prefix-scoped MIME & Content-Disposition unit assertions.
     assert_eq!(
-        content_type_for_path("downloads/arlog-v2.2.0-linux-x86_64-bundle.tar.gz"),
-        Some("application/gzip")
-    );
-    assert_eq!(
-        content_type_for_path("/downloads/agent-skills-v2.2.0.tar.gz"),
+        content_type_for_path("/downloads/agent-skills-v2.3.2.tar.gz"),
         Some("application/gzip")
     );
     assert_eq!(
@@ -223,8 +219,8 @@ fn oracle_2_prefix_scoped_download_helpers_and_live_bundle_serving() {
     }
 
     assert_eq!(
-        content_disposition_for_path("downloads/arlog-v2.2.0-linux-x86_64-bundle.tar.gz"),
-        Some("attachment; filename=\"arlog-v2.2.0-linux-x86_64-bundle.tar.gz\"".to_owned())
+        content_disposition_for_path("downloads/agent-skills-v2.3.2.tar.gz"),
+        Some("attachment; filename=\"agent-skills-v2.3.2.tar.gz\"".to_owned())
     );
     assert_eq!(
         content_disposition_for_path("downloads/install.sh"),
@@ -242,7 +238,7 @@ fn oracle_2_prefix_scoped_download_helpers_and_live_bundle_serving() {
     );
 
     assert_eq!(
-        cache_control_for_path("downloads/arlog-v2.2.0-linux-x86_64-bundle.tar.gz"),
+        cache_control_for_path("downloads/agent-skills-v2.3.2.tar.gz"),
         "public, max-age=86400"
     );
     assert_eq!(
@@ -274,11 +270,17 @@ fn oracle_2_prefix_scoped_download_helpers_and_live_bundle_serving() {
         let manifest: serde_json::Value =
             serde_json::from_slice(&body_m).expect("manifest.json must be valid JSON");
         assert_eq!(manifest["schema_version"], 1);
-        assert_eq!(manifest["arlog_version"], "2.2.0");
+        assert_eq!(manifest["bundle_version"], "2.3.2");
+        assert_eq!(manifest["arlog_version"], "2.3.2");
+        assert_eq!(
+            manifest["artifacts"].as_array().map(Vec::len),
+            Some(2),
+            "manifest.json must list agent-skills tarball and hardened Bash installer"
+        );
         assert_eq!(
             manifest["skills"].as_array().map(Vec::len),
-            Some(5),
-            "manifest.json must list the 5 packaged workflow skills (arlog-ops ships inside arlog)"
+            Some(6),
+            "manifest.json must list all 6 Global Agent Skills (5 sequential phases + arlog-ops)"
         );
 
         let (st_s, head_s, body_s) = raw_http_request_bytes(
@@ -294,8 +296,8 @@ fn oracle_2_prefix_scoped_download_helpers_and_live_bundle_serving() {
         assert_eq!(header_value(&head_s, "cache-control"), Some("no-cache"));
         assert_all_security_headers(&head_s, "/downloads/SHA256SUMS");
         let sums_text = String::from_utf8_lossy(&body_s);
-        assert!(sums_text.contains("arlog-v2.2.0-linux-x86_64-bundle.tar.gz"));
-        assert!(sums_text.contains("agent-skills-v2.2.0.tar.gz"));
+        assert!(sums_text.contains("agent-skills-v2.3.2.tar.gz"));
+        assert!(sums_text.contains("install.sh"));
 
         let (st_i, head_i, body_i) = raw_http_request_bytes(
             addr,
@@ -315,10 +317,7 @@ fn oracle_2_prefix_scoped_download_helpers_and_live_bundle_serving() {
         assert_all_security_headers(&head_i, "/downloads/install.sh");
         assert!(body_i.starts_with(b"#!/usr/bin/env bash"));
 
-        for archive in [
-            "arlog-v2.2.0-linux-x86_64-bundle.tar.gz",
-            "agent-skills-v2.2.0.tar.gz",
-        ] {
+        for archive in ["agent-skills-v2.3.2.tar.gz"] {
             let req = format!(
                 "GET /downloads/{archive} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"
             );

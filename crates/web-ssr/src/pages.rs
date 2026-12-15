@@ -22,50 +22,129 @@ pub struct DownloadVariation {
     pub is_primary_default: bool,
 }
 
-/// Returns the default verified `arlog v2.2.0` download variations backed by `/downloads/*`.
+/// A single embedded `SKILL.md` preview rendered on `/tools/agent-skills` inside collapsible `<details>`.
+struct SkillPreviewSpec {
+    name: &'static str,
+    group: &'static str,
+    badge: &'static str,
+    summary: &'static str,
+    extra_note: Option<&'static str>,
+    content: &'static str,
+}
+
+const SKILL_PREVIEWS: &[SkillPreviewSpec] = &[
+    SkillPreviewSpec {
+        name: "req-analyzer",
+        group: "phases",
+        badge: "PHASE 1 · REQUIREMENTS BRIEF",
+        summary: "Interrogates vague ideas across 5 axes into a frozen Requirements Brief.",
+        extra_note: None,
+        content: include_str!("../assets/skills/req-analyzer/SKILL.md"),
+    },
+    SkillPreviewSpec {
+        name: "jit-spec",
+        group: "phases",
+        badge: "PHASE 2 · TECHNICAL SPEC",
+        summary: "Turns a settled brief into a falsifiable spec with bounds & oracles.",
+        extra_note: Some("Also bundles references/rust.md inside agent-skills-v2.3.2.tar.gz."),
+        content: include_str!("../assets/skills/jit-spec/SKILL.md"),
+    },
+    SkillPreviewSpec {
+        name: "spec-implement",
+        group: "phases",
+        badge: "PHASE 3 · FAIL-CLOSED IMPLEMENT",
+        summary: "Implements agent-delegated slices strictly from a LOCKED spec + quality gates.",
+        extra_note: Some("Also bundles references/rust.md inside agent-skills-v2.3.2.tar.gz."),
+        content: include_str!("../assets/skills/spec-implement/SKILL.md"),
+    },
+    SkillPreviewSpec {
+        name: "redteam-review",
+        group: "phases",
+        badge: "PHASE 4 · ADVERSARIAL AUDIT",
+        summary: "Adversarially audits diffs against locked specs, caps & failure invariants.",
+        extra_note: Some("Also bundles references/rust.md inside agent-skills-v2.3.2.tar.gz."),
+        content: include_str!("../assets/skills/redteam-review/SKILL.md"),
+    },
+    SkillPreviewSpec {
+        name: "session-handoff",
+        group: "phases",
+        badge: "PHASE 5 · CONTEXT HANDOFF",
+        summary: "Compresses settled state, verified proofs & dead-ends into 40–70 lines.",
+        extra_note: None,
+        content: include_str!("../assets/skills/session-handoff/SKILL.md"),
+    },
+    SkillPreviewSpec {
+        name: "arlog-ops",
+        group: "cross-cutting",
+        badge: "CROSS-CUTTING · ARLOG v2.3",
+        summary: "Compact MCP-first operational guide for arlog v2.3 execution ledgers.",
+        extra_note: Some(
+            "Also bundles references/cli.md. Re-sync anytime via `arlog skill install --gemini --force`.",
+        ),
+        content: include_str!("../assets/skills/arlog-ops/SKILL.md"),
+    },
+];
+
+/// Returns the default `arlog v2.3.2` binary (GitHub Releases + Cargo) and Global Agent Skills
+/// (`/downloads/*`) download variations displayed on `/tools/arlog`.
 #[must_use]
 pub fn default_arlog_variations() -> Vec<DownloadVariation> {
     vec![
         DownloadVariation {
-            id: "linux-x86_64".to_owned(),
-            platform_key: "linux-x64".to_owned(),
-            os_label: "Linux x86_64 (incl. WSL)".to_owned(),
-            badge: "FULL BUNDLE · STATIC-PIE LINUX X86_64".to_owned(),
-            title: "Download for Linux x86_64".to_owned(),
-            subtitle: "Includes arlog v2.2.0 static-PIE Linux x86_64 binary (with built-in arlog-ops v2.2 skill) + 5 Workflow Agent Skills + local installer."
+            id: "arlog-github-release".to_owned(),
+            platform_key: "github-release".to_owned(),
+            os_label: "Linux / macOS · Pre-built Binary (POSIX sh)".to_owned(),
+            badge: "ARLOG v2.3.2 · GITHUB RELEASES".to_owned(),
+            title: "Install arlog v2.3.2 (GitHub Releases)".to_owned(),
+            subtitle: "Pre-built Linux & macOS binaries via POSIX sh installer (Rust 1.88+, Edition 2024). Includes 11 offline MCP tools, Tier-2 policy seal, E2EE ARLOGBN2 sync, and Windows/Node hardening."
                 .to_owned(),
-            filename: "arlog-v2.2.0-linux-x86_64-bundle.tar.gz".to_owned(),
-            url: "/downloads/arlog-v2.2.0-linux-x86_64-bundle.tar.gz".to_owned(),
-            size_label: "2.92 MiB".to_owned(),
-            sha256: "7989139accbfd4414b5eb70d99122037f4c7a645b681fa13e4b4bd766dbc9281".to_owned(),
+            filename: "github.com/izenberk/arlog/releases/tag/v2.3.2".to_owned(),
+            url: "https://github.com/izenberk/arlog/releases/tag/v2.3.2".to_owned(),
+            size_label: "v2.3.2".to_owned(),
+            sha256: "curl -fsSL https://raw.githubusercontent.com/izenberk/arlog/main/install.sh | sh"
+                .to_owned(),
             is_primary_default: true,
         },
         DownloadVariation {
-            id: "portable-skills".to_owned(),
-            platform_key: "portable".to_owned(),
-            os_label: "macOS / Windows / Linux ARM64".to_owned(),
-            badge: "PORTABLE SKILLS · ANY OS".to_owned(),
-            title: "Download Workflow Skills (Portable)".to_owned(),
-            subtitle: "5 Global Workflow Skills (req-analyzer, jit-spec, spec-implement, redteam-review, session-handoff). Install arlog-ops directly from arlog via 'arlog skill install'. Native macOS/Windows arlog binaries coming soon — build from source or run via WSL."
+            id: "arlog-cargo-source".to_owned(),
+            platform_key: "cargo-source".to_owned(),
+            os_label: "Linux / macOS / Windows · Cargo (Rust 1.88+)".to_owned(),
+            badge: "SOURCE BUILD · EDITION 2024".to_owned(),
+            title: "Install via Cargo (v2.3.2)".to_owned(),
+            subtitle: "Build directly from the signed v2.3.2 tag on any OS with Rust 1.88+ (includes Windows %APPDATA%\\arlog\\ state & safe .exe/.cmd/.bat proof runner)."
                 .to_owned(),
-            filename: "agent-skills-v2.2.0.tar.gz".to_owned(),
-            url: "/downloads/agent-skills-v2.2.0.tar.gz".to_owned(),
-            size_label: "11.4 KiB".to_owned(),
-            sha256: "51502f816cf2f2fa2e50eb8fa6603b44629d9aaa6922239840aaf45520e92a1a".to_owned(),
+            filename: "github.com/izenberk/arlog".to_owned(),
+            url: "https://github.com/izenberk/arlog".to_owned(),
+            size_label: "Rust 1.88+".to_owned(),
+            sha256: "cargo install --git https://github.com/izenberk/arlog --tag v2.3.2".to_owned(),
             is_primary_default: false,
         },
         DownloadVariation {
-            id: "installer-script".to_owned(),
+            id: "agent-skills-portable".to_owned(),
+            platform_key: "portable".to_owned(),
+            os_label: "Any OS (Linux / macOS / WSL)".to_owned(),
+            badge: "AGENT SKILLS · 6 SKILLS".to_owned(),
+            title: "Download Global Agent Skills v2.3.2".to_owned(),
+            subtitle: "All 6 skills: 5 Sequential Phases (req-analyzer, jit-spec, spec-implement, redteam-review, session-handoff) + 1 Cross-Cutting arlog-ops v2.3 (SKILL.md + references/cli.md)."
+                .to_owned(),
+            filename: "agent-skills-v2.3.2.tar.gz".to_owned(),
+            url: "/downloads/agent-skills-v2.3.2.tar.gz".to_owned(),
+            size_label: "17.8 KiB".to_owned(),
+            sha256: "4c4feedc4cc154f0ac9f6cd14f2eb98464510c4d742541fd3fbef8b01577aab7".to_owned(),
+            is_primary_default: false,
+        },
+        DownloadVariation {
+            id: "agent-skills-installer-sh".to_owned(),
             platform_key: "installer".to_owned(),
-            os_label: "POSIX Shell (Linux / macOS / WSL)".to_owned(),
-            badge: "VERIFIED CLI INSTALLER".to_owned(),
+            os_label: "Bash (Linux / macOS / WSL)".to_owned(),
+            badge: "HTTPS SKILLS INSTALLER".to_owned(),
             title: "Download install.sh".to_owned(),
-            subtitle: "Auto-detects OS/arch, verifies SHA256SUMS before unpacking, installs workflow skills into ~/.gemini/config/skills, and runs 'arlog skill install' in full mode."
+            subtitle: "Hardened Bash installer for Global Agent Skills v2.3.2: enforces --proto '=https' by default, checks flag values fail-closed, verifies SHA256SUMS, and supports custom --skills-dir."
                 .to_owned(),
             filename: "install.sh".to_owned(),
             url: "/downloads/install.sh".to_owned(),
-            size_label: "3.7 KiB".to_owned(),
-            sha256: "736c323b414e19f5b7dd702990e27d473a2679379e07f6e2f64a2a00f4bac7ec".to_owned(),
+            size_label: "4.4 KiB".to_owned(),
+            sha256: "00906ef27f0d86a8a4370d39667dff9466be452ea246a852b4773a2adc7e6479".to_owned(),
             is_primary_default: false,
         },
     ]
@@ -132,9 +211,9 @@ pub fn render_home(cache: &SiteCache, origin: &str) -> String {
 
         // Card 2: arlog flagship
         h.raw("    <article class=\"card\">\n");
-        h.raw("      <div class=\"card-kicker mono\">FLAGSHIP TOOL · v2.2.0</div>\n");
+        h.raw("      <div class=\"card-kicker mono\">FLAGSHIP TOOL · v2.3.2</div>\n");
         h.raw("      <h2 class=\"card-heading\">arlog Execution Ledger</h2>\n");
-        h.raw("      <p class=\"card-copy\">Local-first BLAKE3 + Ed25519 ledger with 11 offline MCP tools, required proof suites, env-scrubbed git-bound OS proofs, single-writer claims, zero-knowledge E2EE sync, and built-in arlog-ops v2.2.</p>\n");
+        h.raw("      <p class=\"card-copy\">Local-first Rust 1.88+ BLAKE3 + Ed25519 ledger with 11 offline MCP tools (6 read-only), Tier-2 policy seals, env-scrubbed OS proofs, E2EE ARLOGBN2 sync, and Windows/Node hardening.</p>\n");
         h.raw("      <div class=\"card-foot\">\n");
         h.raw("        <a class=\"text-link\" href=\"/tools/arlog\">Explore arlog &rarr;</a>\n");
         h.raw("      </div>\n");
@@ -143,8 +222,8 @@ pub fn render_home(cache: &SiteCache, origin: &str) -> String {
         // Card 3: Agent Skills & My Env
         h.raw("    <article class=\"card\">\n");
         h.raw("      <div class=\"card-kicker mono\">WORKFLOW &amp; ENV</div>\n");
-        h.raw("      <h2 class=\"card-heading\">5-Stage Agent Skills &amp; VPS Stack</h2>\n");
-        h.raw("      <p class=\"card-copy\">Portable workflow skills covering requirements analysis, JIT specs, fail-closed builds, and red-team audits—paired with arlog's built-in arlog-ops skill and my 2 vCPU Rust VPS stack.</p>\n");
+        h.raw("      <h2 class=\"card-heading\">Global Agent Skills &amp; VPS Stack</h2>\n");
+        h.raw("      <p class=\"card-copy\">5 sequential workflow phases plus cross-cutting arlog-ops v2.3 packaged in agent-skills-v2.3.2.tar.gz, alongside my 2 vCPU Rust VPS stack.</p>\n");
         h.raw("      <div class=\"card-foot\">\n");
         h.raw(
             "        <a class=\"text-link\" href=\"/tools\">Explore Tools &amp; Env &rarr;</a>\n",
@@ -358,7 +437,7 @@ pub fn render_tools_index(cache: &SiteCache, origin: &str) -> String {
     let canonical = format!("{origin}/tools");
     let meta = PageMeta {
         title: "Tools & Environment — izenberk",
-        description: "Custom developer tooling (arlog v2.2.0 local-first execution ledger with 11 offline MCP tools, required proof suites, env-scrubbed git-bound OS proofs, Ed25519 attestation, E2EE ARLOGBN2 sync over Git or zero-knowledge SSE relay, and built-in arlog-ops v2.2 skill; 5-stage Global Agent Skills; Mission Control architecture) and production Linux/Rust environment.",
+        description: "Custom developer tooling: arlog v2.3.2 local-first Rust 1.88+ execution ledger with 11 offline MCP tools (6 read-only), Tier-2 policy seals, env-scrubbed OS proofs, E2EE ARLOGBN2 sync, and Global Agent Skills v2.3.2 (5 sequential phases + arlog-ops v2.3).",
         canonical_url: &canonical,
         og_type: "website",
         active_nav: NavSection::Tools,
@@ -372,8 +451,8 @@ pub fn render_tools_index(cache: &SiteCache, origin: &str) -> String {
         h.raw("  <h1 class=\"page-title\">Tools &amp; My Env</h1>\n");
         h.raw("  <p class=\"page-subtitle\">Verifiable AI engineering tools, portable agent workflows, and the exact single-binary Linux VPS stack running this platform.</p>\n");
         h.raw("  <div class=\"cta-row\">\n");
-        h.raw("    <a class=\"btn btn-primary\" href=\"/tools/arlog\">Download arlog v2.2.0 &rarr;</a>\n");
-        h.raw("    <a class=\"btn btn-secondary\" href=\"/tools/arlog#all-variations\">All Platforms &amp; Checksums</a>\n");
+        h.raw("    <a class=\"btn btn-primary\" href=\"/tools/arlog\">Download arlog v2.3.2 &rarr;</a>\n");
+        h.raw("    <a class=\"btn btn-secondary\" href=\"/tools/agent-skills\">Global Agent Skills (6 Skills)</a>\n");
         h.raw("  </div>\n");
         h.raw("</section>\n");
 
@@ -469,6 +548,9 @@ pub fn render_tool_detail(
         h.raw("    <div class=\"prose\">\n");
         h.sanitized(&tool.compiled_html);
         h.raw("    </div>\n");
+        if tool.slug == "agent-skills" {
+            render_skill_previews_section(h);
+        }
         h.raw("  </article>\n");
         render_toc_sidebar(h, &tool.toc);
         h.raw("</div>\n");
@@ -486,6 +568,7 @@ fn render_dbeaver_download_section(
         .or_else(|| variations.first());
 
     if let Some(primary) = primary {
+        let is_local_primary = primary.url.starts_with("/downloads/");
         h.raw("<section class=\"dl-hero\" id=\"dl-hero\" aria-label=\"Instant Download\">\n");
         h.raw("  <div class=\"dl-hero-main\">\n");
         h.raw("    <div class=\"dl-detected mono\" id=\"dl-detected-label\">Recommended · ");
@@ -500,7 +583,11 @@ fn render_dbeaver_download_section(
         h.raw("    <div class=\"dl-hero-actions\">\n");
         h.raw("      <a class=\"btn btn-primary btn-dl\" id=\"dl-primary-btn\"");
         h.attr("href", &primary.url);
-        h.raw(" download>\n");
+        if is_local_primary {
+            h.raw(" download>\n");
+        } else {
+            h.raw(" target=\"_blank\" rel=\"noopener noreferrer\">\n");
+        }
         h.raw("        <span id=\"dl-primary-label\">");
         h.text(&primary.title);
         h.raw("</span>\n");
@@ -508,19 +595,21 @@ fn render_dbeaver_download_section(
         h.text(&primary.size_label);
         h.raw("</span>\n");
         h.raw("      </a>\n");
-        h.raw("      <a class=\"btn btn-secondary\" href=\"#all-variations\">All Platforms &amp; Variations &darr;</a>\n");
+        h.raw("      <a class=\"btn btn-secondary\" href=\"#all-variations\">All Install Methods &amp; Checksums &darr;</a>\n");
         h.raw("    </div>\n");
         h.raw("    <div class=\"dl-file-meta mono\" id=\"dl-primary-file\">");
         h.text(&primary.filename);
-        h.raw(" · SHA-256 verified</div>\n");
+        if is_local_primary {
+            h.raw(" · SHA-256 verified</div>\n");
+        } else {
+            h.raw(" · Rust 1.88+ (Edition 2024)</div>\n");
+        }
         h.raw("  </div>\n");
 
         if !install_cmd.is_empty() {
             h.raw("  <div class=\"dl-oneliner\">\n");
             h.raw("    <div class=\"snippet-head mono\">\n");
-            h.raw(
-                "      <span>OR INSTALL VIA TERMINAL (AUTO-DETECTS OS + VERIFIES SHA-256)</span>\n",
-            );
+            h.raw("      <span>INSTALL PRE-BUILT BINARY (POSIX SH · LINUX / MACOS)</span>\n");
             h.raw("      <button type=\"button\" class=\"btn btn-ghost btn-xs\"");
             h.attr("data-copy-text", install_cmd);
             h.raw(">Copy Command</button>\n");
@@ -536,14 +625,16 @@ fn render_dbeaver_download_section(
     // Scannable All Platforms & Variations grid underneath
     h.raw("<section class=\"dl-variations\" id=\"all-variations\" aria-label=\"All Platforms and Variations\">\n");
     h.raw("  <div class=\"section-head\">\n");
-    h.raw("    <h2 class=\"section-title\">All Platforms &amp; Variations</h2>\n");
+    h.raw("    <h2 class=\"section-title\">All Install Methods &amp; Downloads</h2>\n");
     h.raw("    <div class=\"verify-links mono\">\n");
+    h.raw("      <a href=\"https://github.com/izenberk/arlog\" target=\"_blank\" rel=\"noopener noreferrer\">GitHub Repo &#8599;</a>\n");
     h.raw("      <a href=\"/downloads/SHA256SUMS\" target=\"_blank\" rel=\"noopener noreferrer\">SHA256SUMS &#8599;</a>\n");
     h.raw("      <a href=\"/downloads/manifest.json\" target=\"_blank\" rel=\"noopener noreferrer\">manifest.json &#8599;</a>\n");
     h.raw("    </div>\n");
     h.raw("  </div>\n");
     h.raw("  <div class=\"variation-grid\">\n");
     for v in variations {
+        let is_local = v.url.starts_with("/downloads/");
         h.raw("    <article class=\"variation-card\"");
         h.attr("data-dl-platform", &v.platform_key);
         h.attr("data-dl-os-label", &v.os_label);
@@ -570,16 +661,84 @@ fn render_dbeaver_download_section(
         h.raw("      <div class=\"variation-actions\">\n");
         h.raw("        <a class=\"btn btn-secondary btn-sm\"");
         h.attr("href", &v.url);
-        h.raw(" download>Download ");
-        h.text(&v.filename);
-        h.raw("</a>\n");
+        if is_local {
+            h.raw(" download>Download ");
+            h.text(&v.filename);
+            h.raw("</a>\n");
+        } else {
+            h.raw(" target=\"_blank\" rel=\"noopener noreferrer\">Open on GitHub &#8599;</a>\n");
+        }
         h.raw("        <button type=\"button\" class=\"btn btn-ghost btn-xs mono\"");
         h.attr("data-copy-text", &v.sha256);
-        h.raw(">Copy SHA-256</button>\n");
+        if is_local {
+            h.raw(">Copy SHA-256</button>\n");
+        } else {
+            h.raw(">Copy Command</button>\n");
+        }
         h.raw("      </div>\n");
         h.raw("    </article>\n");
     }
     h.raw("  </div>\n");
+    h.raw("</section>\n");
+}
+
+fn render_skill_previews_section(h: &mut HtmlBuf) {
+    h.raw("<section class=\"skill-previews\" id=\"inspect-skills\" aria-label=\"Inspect SKILL.md Contents Before Installing\">\n");
+    h.raw("  <h2 class=\"skill-previews-heading\">Inspect <code>SKILL.md</code> Contents Before Installing</h2>\n");
+    h.raw("  <p class=\"skill-previews-lead\">Every file below matches the exact byte-for-byte <code>SKILL.md</code> shipped inside <code>agent-skills-v2.3.2.tar.gz</code>. Expand any skill to audit its instructions before running the installer.</p>\n");
+
+    for (group_key, group_title) in [
+        ("phases", "5 SEQUENTIAL PHASES"),
+        ("cross-cutting", "1 CROSS-CUTTING SKILL"),
+    ] {
+        h.raw("  <div class=\"skill-preview-group-label mono\">");
+        h.text(group_title);
+        h.raw("</div>\n");
+        h.raw("  <div class=\"skill-preview-list\">\n");
+        for spec in SKILL_PREVIEWS.iter().filter(|s| s.group == group_key) {
+            let src_id = format!("skill-src-{}", spec.name);
+            let line_count = spec.content.lines().count() as u64;
+            h.raw("    <details class=\"skill-preview-card\">\n");
+            h.raw("      <summary class=\"skill-preview-summary\">\n");
+            h.raw("        <div class=\"skill-preview-meta\">\n");
+            h.raw("          <span class=\"skill-preview-badge mono\">");
+            h.text(spec.badge);
+            h.raw("</span>\n");
+            h.raw("          <span class=\"skill-preview-name mono\">");
+            h.text(spec.name);
+            h.raw("/SKILL.md</span>\n");
+            h.raw("          <span class=\"skill-preview-desc\">");
+            h.text(spec.summary);
+            h.raw("</span>\n");
+            h.raw("        </div>\n");
+            h.raw("        <span class=\"skill-preview-toggle mono\" aria-hidden=\"true\">Inspect</span>\n");
+            h.raw("      </summary>\n");
+            h.raw("      <div class=\"skill-preview-body\">\n");
+            h.raw("        <div class=\"skill-preview-head mono\">\n");
+            h.raw("          <span>");
+            h.text(spec.name);
+            h.raw("/SKILL.md · ");
+            h.u64(line_count);
+            h.raw(" lines</span>\n");
+            h.raw("          <button type=\"button\" class=\"btn btn-ghost btn-xs\"");
+            h.attr("data-copy-target", &src_id);
+            h.raw(">Copy SKILL.md</button>\n");
+            h.raw("        </div>\n");
+            if let Some(note) = spec.extra_note {
+                h.raw("        <div class=\"skill-preview-note\">");
+                h.text(note);
+                h.raw("</div>\n");
+            }
+            h.raw("        <pre class=\"skill-preview-code mono\"");
+            h.attr("id", &src_id);
+            h.raw("><code>");
+            h.text(spec.content);
+            h.raw("</code></pre>\n");
+            h.raw("      </div>\n");
+            h.raw("    </details>\n");
+        }
+        h.raw("  </div>\n");
+    }
     h.raw("</section>\n");
 }
 

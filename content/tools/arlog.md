@@ -1,107 +1,116 @@
 ---
 slug: arlog
 category: cli
-name: arlog v2.2.0
-tagline: Local-first BLAKE3 + Ed25519 execution ledger with offline MCP core, required proof suites, env-scrubbed OS proofs, single-writer claims, and zero-knowledge E2EE sync.
-version: 2.2.0
-summary: Local-first Rust CLI & 11-tool offline MCP server enforcing Tier-1/Tier-2 authority, single-writer claims, required proof suites & env-scrubbed git-bound OS proofs, Ed25519 attestation, E2EE ARLOGBN2 sync, and built-in arlog-ops v2.2.
-install_snippet: curl -fsSL https://izenberk.com/downloads/install.sh | bash -s -- --base-url https://izenberk.com
+name: arlog v2.3.2
+tagline: Local-first BLAKE3 + Ed25519 execution ledger (Rust 1.88+, Edition 2024) with 11 offline MCP tools, Tier-2 policy seal, env-scrubbed OS proofs, E2EE ARLOGBN2 sync, and Windows/Node hardening.
+version: 2.3.2
+summary: Local-first Rust 1.88+ CLI & 11-tool offline MCP server (6 read-only) enforcing Tier-2 policy seals, env-scrubbed OS proofs, single-writer claims, E2EE ARLOGBN2 sync with remembered remotes, and Windows/Node hardening.
+install_snippet: curl -fsSL https://raw.githubusercontent.com/izenberk/arlog/main/install.sh | sh
 sort_order: 10
 ---
 
+## Installation (`v2.3.2` · Rust `1.88+`, Edition `2024`)
+
+Pre-built binaries and source builds are distributed directly from [github.com/izenberk/arlog](https://github.com/izenberk/arlog):
+
+```sh
+# 1. Pre-built binary (POSIX sh, Linux / macOS)
+curl -fsSL https://raw.githubusercontent.com/izenberk/arlog/main/install.sh | sh
+
+# 2. Build from source via Cargo (Rust 1.88+, Edition 2024)
+cargo install --git https://github.com/izenberk/arlog --tag v2.3.2
+```
+
+> Want the 6 Global Agent Skills (`req-analyzer`, `jit-spec`, `spec-implement`, `redteam-review`, `session-handoff`, plus `arlog-ops` v2.3)? See [/tools/agent-skills](/tools/agent-skills) or install `arlog-ops` directly from your binary via `arlog skill install --gemini --force`.
+
 ## Architecture & Trust Boundaries
 
-`arlog` keeps agent execution lean, auditable, and strictly bounded between AI recording, human governance, real OS verification, and zero-knowledge cross-machine sync:
+`arlog` separates autonomous AI recording, human governance, deny-by-default OS verification, and zero-knowledge cross-machine sync into explicit trust boundaries:
 
 | Trust Layer | Authority | Interface | Non-Negotiable Guarantees |
 | :--- | :--- | :--- | :--- |
-| **Tier 1 (`AgentRecorded`)** | AI Coding Agents | 11 strict JSON-RPC 2.0 **offline** MCP stdio tools (`arlog mcp [--read-only] [--default-actor <NAME>] [--model-id <NAME>]`) | 100% local/offline; `deny_unknown_fields` validation; single-writer claims with machine provenance (`actor@machine_id`, `TASK_CLAIM_VIOLATION`); multi-path `file_diff`; `COMPLETED` strictly requires fresh prior `proof`/`proof_set` satisfying `required_completion_suite` (`REQUIRED_SUITE_INCOMPLETE`) or a Tier-2 waiver |
-| **Tier 2 (`HumanCli`)** | Human Engineer | Local CLI (`init`, `goal`, `decide`, `approve`, `revoke`, `claim`, `fork`, `unhalt`, `allowlist`, `session`, `machine`, `key`, `sync`, `serve`, `update`) | Exclusive human ownership of goals, blocking gate approvals, proof waivers, claim takeovers, allowlists, proof policy presets, session rollovers, Ed25519 machine identity, root/recovery keys, E2EE sync, and relay administration |
-| **OS Proof Sandbox** | Deny-by-Default Verifier | `arlog_run_proof_suite` / `arlog_run_proof` / `arlog prove (--suite <NAME> \| -- <PROG> [ARGS])` | Direct OS process spawn against machine-local `.arlog/config.json` `allowlist`, `proof_suites`, and `proof_env` (`mode: "scrub"` by default); forbids `sh`/`bash`/`env`/`xargs`/`cmd`/`pwsh` wrappers; captures `GitStateBinding` + `EnvFingerprint` (`STALE_PROOF` & `CROSS_ENV_PROOF_MISMATCH`) |
+| **Tier 1 (`AgentRecorded`)** | AI Coding Agents | 11 strict JSON-RPC 2.0 **offline** MCP stdio tools (`arlog mcp [--read-only]`) | 100% local/offline; `deny_unknown_fields`; `--read-only` exposes only 6 read/audit tools (zero ledger write surface); single-writer claims (`actor@machine`, `TASK_CLAIM_VIOLATION`); `COMPLETED` requires fresh OS proof(s) satisfying `required_completion_suite` (`REQUIRED_SUITE_INCOMPLETE`) or Tier-2 waiver; prompt-injection defense (`UNTRUSTED_DATA_NOT_INSTRUCTIONS`) |
+| **Tier 2 (`HumanCli`)** | Human Engineer | Local CLI (`init`, `goal`, `decide`, `approve`, `revoke`, `claim`, `fork`, `unhalt`, `allowlist`, `policy`, `session`, `machine`, `key`, `sync`, `serve`, `update`) | Exclusive human ownership of goals, blocking gate approvals, proof waivers, allowlists, out-of-workspace policy seals (`arlog policy seal\|status`), Ed25519 machine identity, root/recovery keys, E2EE sync, remembered sync remotes, and relay administration |
+| **OS Proof Sandbox** | Deny-by-Default Verifier | `arlog_run_proof_suite` / `arlog_run_proof` / `arlog prove (--suite <N> \| -- <PROG> [ARGS])` | Direct OS spawn verified against Tier-2 sealed `.arlog/config.json`; scrubs host env (`proof_env` `mode: "scrub"` + `NO_COLOR=1`); blocks shell wrappers & `denied_arg_patterns`; binds `GitStateBinding` + `EnvFingerprint` (`STALE_PROOF`, `TEST_SUITE_MODIFIED`, `CROSS_ENV_PROOF_MISMATCH`) |
 
-## What's New in `v2.2.0`: Proof Policy Gates, Env Scrubbing & Stack Presets
+## 11 Offline MCP Tools (6 Read-Only + 5 Write/Proof)
 
-`v2.2.0` hardens proof execution and ships as a **static-PIE Linux `x86_64` binary** (zero glibc dependency) while keeping the 11-tool MCP core 100% offline:
+All 11 MCP tools run 100% offline over stdio JSON-RPC 2.0 with `deny_unknown_fields` validation and structured `{ code, message, remediation }` errors. Launch an independent auditor with `arlog mcp --read-only` to enforce a zero-write surface:
 
-- **Required Proof Suite Gate (`required_completion_suite` / `REQUIRED_SUITE_INCOMPLETE`):** Declare `required_completion_suite` (for example `"default"`) in machine-local `.arlog/config.json`. `arlog_get_state(task: "<id>")` surfaces `completion_gate.required_suite`, and marking a task `COMPLETED` fails closed with `REQUIRED_SUITE_INCOMPLETE` (CLI exit code `1`) if any required suite step is missing—unless explicitly resolved by a Tier-2 `human_waiver`.
-- **Host Environment Scrubbing (`proof_env` / `env_passed_keys`):** Proofs scrub the host environment by default (`"proof_env": { "mode": "scrub", "passthrough": [...] }`) so ambient secrets never leak into test runs. On `Proof(RED)`, inspect `env_passed_keys` and diagnostic `hint` directly via `arlog_get_proof_detail`.
-- **Stack Presets (`arlog init --preset rust|node|go|python`):** Opt-in language presets bootstrap a narrow `allowlist`, `proof_suites.default`, `required_completion_suite: "default"`, and stack-appropriate `proof_env.passthrough` keys (`CARGO_TARGET_DIR`/`RUSTUP_TOOLCHAIN`/`SCCACHE_DIR` for Rust, plus Node/Go/Python equivalents) in `.arlog/config.json`.
-- **Static-PIE Linux `x86_64` Distribution:** The packaged `arlog` v2.2.0 binary is statically linked (`static-pie`), eliminating host glibc version drift across Linux distributions and containers.
+- **6 Read & Audit Tools (`--read-only` safe):**
+  1. `arlog_get_state` — Task-scoped context packet (`task`, default `<= 2 KiB`, configurable `512..=8192 B`) or compact branch handoff (`<= 16 KiB` YAML/JSON).
+  2. `arlog_get_recent_events` — Bounded event stream (`limit: 1..=1000`, `since_seq`).
+  3. `arlog_verify_chain` — Full BLAKE3 hash chain + Ed25519 attestation check from `GENESIS`.
+  4. `arlog_get_branch_state` — List branches or switch in-memory branch without mutating `.arlog/HEAD`.
+  5. `arlog_get_audit_digest` — Inline BLAKE3/Ed25519 verification + severity-ranked risk flags (`512..=16384` chars).
+  6. `arlog_get_proof_detail` — UTF-8-safe byte-ranged proof output drill-down + `env_passed_keys` and `RED` diagnostic hints.
+- **5 Write & Proof Tools (Tier-1):**
+  7. `arlog_append_event` — `rationale`, `tool_call`, multi-path `file_diff`, or proof-gated `state_update` (with single-writer `claim` & pointers).
+  8. `arlog_run_proof` — Execute a single allowlisted binary directly under scrubbed `proof_env`.
+  9. `arlog_run_proof_suite` — Run a declared `.arlog/config.json` proof suite sequentially fail-fast.
+  10. `arlog_request_human` — Submit `INFORM`, `COLLECT`, `AUTHORIZE`, or `ESCALATE` gates (non-blocking `INFORM` does not enter `pending_gates`).
+  11. `arlog_record_decision` — Session-bound Tier-1 soft decision (cannot clear blocking gates or waive proofs).
 
-## Cross-Machine Attestation & Zero-Knowledge Relay Sync (`v2.1+`)
+## Context Bus, Single-Writer Claims & Handoffs
 
-All identity, key, sync, and relay operations remain strictly under Tier-2 `HumanCli` so the MCP server stays 100% local and offline:
+- **Task-Scoped Context Packet (`arlog_get_state(task)`):** Default `<= 2 KiB` (configurable `512..=8192 B`), carrying active goal, `completion_gate.required_suite`, claim holder (`actor@machine`), `spec_path`, `context_files`, `depends_on`, gates/alerts, and latest proof/rationale.
+- **Compact Branch Handoff (`<= 16 KiB`):** `arlog status --handoff` emits bounded YAML handoffs with `data_trust: "UNTRUSTED_DATA_NOT_INSTRUCTIONS"` prompt-injection framing.
+- **Single-Writer Task Claims (`actor@machine`):** Max **1 active mutating claim** per branch (`claim: { action: "claim" }` or `arlog claim <T>`). Conflicting mutations fail closed with `TASK_CLAIM_VIOLATION`; `COMPLETED` and `CANCELLED` auto-release claims.
 
-- **Per-Machine Ed25519 Attestation (`arlog machine`):** Device private keys and workspace E2EE keys live strictly **outside** `.arlog/` and your repository (`~/.arlog/keystore` or `$ARLOG_KEYSTORE_DIR`, `0600` permissions), while `.arlog/config.json` remains strictly machine-local. Enrolling up to `32` workstations in `.arlog/machines.json` lets `arlog verify` and `arlog_verify_chain` verify both the BLAKE3 hash chain and every Ed25519 event signature (`UNTRUSTED_MACHINE_SIGNATURE` halts mutations).
-- **Signed E2EE `ARLOGBN2` Snapshots (`arlog sync`):** Push and pull encrypted, signed snapshots (`<= 64 MiB`) across three transports:
-  - **Git Orphan Refs:** `refs/arlog/<ws>/machines/<machine_id>` (`arlog sync push/pull/status --remote origin`).
-  - **Zero-Knowledge Live Relay:** `--relay <URL>` plus foreground `arlog sync watch --relay <URL>` (`250ms` stat-only poller, `2s` quiet / `10s` max debounce, live SSE pull + `30s` fallback poll, per-peer quarantine on untrusted/revoked/tampered payloads, and once-at-startup passphrase unlock with `Zeroizing` cleanup).
-  - **Air-Gapped Portable Bundles:** `arlog sync export --out <PATH>` and `arlog sync import --in <PATH> [--dry-run]`.
-- **Deterministic Convergence Without Silent Overwrites:** Linear peer chains fast-forward cleanly; offline divergence deterministically creates a `<= 64 B` auto-fork branch so no workstation ever silently clobbers another machine's history.
-- **Zero-Knowledge Live Sync Relay (`arlog serve` — Private Network Only):** Bootstrap a workspace with a pinned root Ed25519 public key (`arlog serve bootstrap`) and run a lightweight HTTP/1.1 + SSE relay (`arlog serve run`, default `127.0.0.1:8787`, `2 GiB` quota, `<= 32` conns / `<= 24` SSE, `<= 64 MiB` snapshots) behind LAN, Tailscale, WireGuard, or SSH tunnels.
-- **Root Authority Keys & Monotonic Revocation (`arlog key` / `arlog machine revoke`):** Dedicated workspace root Ed25519 keys (`arlog key init-root`) authorize relay enrollment and revocation, backed by checksummed or Argon2id-wrapped recovery tokens (`arlog-rec-v2p:...` / `arlog-root-v2p:...`). Revoking with `--relay` evicts the machine's live SSE session on the relay *before* updating `.arlog/machines.json`.
-- **Cross-Machine OS Proofs (`EnvFingerprint`):** Every proof binds `GitStateBinding` and `EnvFingerprint`. Attested remote `GREEN` proofs on matching clean `HEAD` are accepted by default (unless `require_local_env_proof` is set), flagging `CROSS_ENV_PROOF_MISMATCH` on environment drift.
+## Security & Verification Hardening (`v2.3.x`)
 
-## Core Execution Primitives (Slim MCP + Claims + Audits)
+- **Out-of-Workspace Tier-2 Policy Seal (`arlog policy seal|status`):** Policy digests are stored strictly outside the workspace and auto-sealed on every `arlog init` and `allowlist add|remove`. Unauthorized or out-of-band edits to `.arlog/config.json` fail closed with `CONFIG_SEAL_MISMATCH`.
+- **Proof Env Scrubbing & Guardrails:** `proof_env` defaults to `mode: "scrub"` with `NO_COLOR=1` injected for clean logs; `required_completion_suite` (`REQUIRED_SUITE_INCOMPLETE`), `denied_arg_patterns` (blocking zero-test bypass flags), stale-proof/drift guard (`STALE_PROOF`), and prompt-injection defense (`UNTRUSTED_DATA_NOT_INSTRUCTIONS`) enforce fail-closed verification.
+- **Windows & Node Hardening (`v2.3.2`):**
+  - Safe `.exe`/`.cmd`/`.bat` `PATH` resolution with fail-closed `cmd.exe` metacharacter checks.
+  - Windows `%APPDATA%\arlog\` user-state precedence for external keystores and policy seals.
+  - `O(n)` ANSI escape stripping across captured proof output.
+  - Vitest zero-test detection (`--passWithNoTests` / zero-executed-test guard), narrowed `TEST_SUITE_MODIFIED` detection, and non-blocking `INFORM` notifications excluded from `pending_gates`.
 
-- **Single-Writer Task Claims (`arlog claim`):** Max **1 active mutating claim** per branch with machine provenance (`actor@machine_id`). Conflicting writes fail closed with `TASK_CLAIM_VIOLATION`; `COMPLETED` and `CANCELLED` auto-release claims.
-- **Task-Scoped Handoffs (`--task`):** Fetch `<= 2 KiB` task context packets (`arlog status --task <T> [--max-bytes 512..=8192]` or `arlog_get_state(task: "<T>")`) containing active goal, `completion_gate.required_suite`, claim holder (`actor@machine_id`), `spec_path`, `context_files`, `depends_on`, pending gates/alerts, latest proof/rationale, and active decisions.
-- **Multi-Path `file_diff` Checkpoints:** Log 1–3 logical milestone diffs per task using either `paths: [...]` or `path`.
-- **Strict Read-Only Audit Mode (`arlog mcp --read-only`):** Expose only the 6 read/audit tools (`arlog_get_state`, `arlog_get_recent_events`, `arlog_verify_chain`, `arlog_get_branch_state`, `arlog_get_audit_digest`, `arlog_get_proof_detail`) and reject all mutations.
+## Cross-Machine E2EE Sync (`ARLOGBN2`) & Remembered Remotes
 
-## Built-In Slim `arlog-ops` Skill & CLI Reference
+All cryptographic keys live outside the repository (`0600` external keystore); sync remains strictly under Tier-2 `HumanCli`:
 
-`arlog-ops` v2.2 ships embedded inside the `arlog` v2.2.0 binary—installing both the slim MCP-first `SKILL.md` and full `references/cli.md` atomically with symlink rejection:
+- **Three Encrypted Transports:**
+  - **Live Zero-Knowledge Relay:** `arlog serve` (HTTP/1.1 + SSE over LAN, Tailscale, WireGuard, or SSH tunnel) paired with `arlog sync watch`.
+  - **Daemonless Git Orphan Refs:** `refs/arlog/*` (`arlog sync push/pull/status --remote origin`).
+  - **Air-Gapped Offline Bundles:** `arlog sync export --out <PATH>` and `arlog sync import --in <PATH> [--dry-run]`.
+- **Cryptographic Convergence:** Per-machine Ed25519 event signing (`.arlog/machines.json`), `ARLOGBN2` authenticated encryption, and deterministic immutable auto-fork reconciliation on offline divergence.
+- **Remembered Default Sync Remote:** Configure a persistent default remote or relay with `arlog sync remote set|show|clear` (or save during push/pull via `-u`), override via `ARLOG_RELAY`, and opt out of implicit Git fallback with `--disable-git-fallback`.
 
-```bash
-# Install arlog-ops/SKILL.md + references/cli.md directly from the binary
-arlog skill install --gemini --force     # ~/.gemini/config/skills/arlog-ops/
-arlog skill install --claude --force     # ~/.claude/skills/arlog-ops/
-arlog skill install --codex --force      # ~/.codex/skills/arlog-ops/
-arlog skill install --project --force    # <workspace>/.agents/skills/arlog-ops/
-arlog skill install --dir /custom/path   # explicit target directory
-
-# Print the embedded slim SKILL.md or companion CLI reference
-arlog skill print
-arlog skill print --cli-ref
-```
-
-## Workspace & Multi-Machine Quick Start
-
-Initialize a workspace ledger (optionally with a language preset), verify chain integrity, run required proof suites, and sync cleanly across machines:
+## Quick Start
 
 ```bash
-# 1. Initialize local ledger + .mcp.json (optional preset populates allowlist, proof_suites.default, required_completion_suite & proof_env)
+# 1. Initialize workspace ledger + auto-sealed Tier-2 policy (optional language preset)
 arlog init --preset rust
 
-# 2. Set the top-level human goal (Tier-2 authority)
-arlog goal "Implement spec-driven release pipeline"
+# 2. Install or re-sync built-in arlog-ops v2.3 skill (SKILL.md + references/cli.md)
+arlog skill install --gemini --force     # or --claude | --codex | --project
 
-# 3. Verify BLAKE3 chain + Ed25519 attestations & inspect task handoff
+# 3. Verify chain, policy seal & task-scoped handoff
 arlog verify
-arlog stats
+arlog policy status
 arlog status --task slice-01
 
-# 4. Run the required proof suite (env-scrubbed + git-bound) or an allowlisted binary
+# 4. Run required env-scrubbed proof suite
 arlog prove --task slice-01 --suite default
-arlog prove --task slice-01 -- cargo test --workspace
 
-# 5. Optional: enable per-machine Ed25519 identity & E2EE sync
+# 5. Optional: per-machine Ed25519 identity & remembered E2EE sync remote
 arlog machine init --id workstation-main --name "Primary Dev Box"
-arlog sync push --remote origin
-arlog sync pull --remote origin
-
-# 6. Optional: zero-knowledge live sync over a private relay
-arlog key init-root
-arlog machine enroll --relay http://100.64.0.10:8787 --id workstation-main
-arlog sync watch --relay http://100.64.0.10:8787
+arlog sync remote set --relay http://100.64.0.10:8787 --disable-git-fallback
+arlog sync push
+arlog sync watch
 ```
 
-## Proof Suites, Env Scrubbing, Stale-Proof Guard & Audit Drill-Down
+## Official Documentation (`izenberk/arlog`)
 
-- **Git-Bound Stale-Proof Guard:** Every proof records git `HEAD`, `EnvFingerprint`, and a `.gitignore`-aware BLAKE3 working-tree digest before and after execution. Marking a task `COMPLETED` fails closed with `STALE_PROOF` if repository files change after the proof ran, mutate mid-run (`mutated_during_proof: true`), or exceed digest caps (`digest_truncated: true`).
-- **Required Proof Suites & Env Scrubbing:** Declare multi-command sequences under `proof_suites` plus `required_completion_suite` and `proof_env` (`mode: "scrub"` + `passthrough`) in `.arlog/config.json`. Run them fail-fast via `arlog_run_proof_suite` or `arlog prove --suite <NAME>`, then cite all proof sequence numbers in `evidence: { "kind": "proof_set", "seqs": [...] }`.
-- **Read-Only Audit Drill-Down:** Start `arlog mcp --read-only` (6 read/audit tools) backed by `arlog_get_audit_digest` (severity-ranked `CRITICAL`..`LOW` risk flags + inline BLAKE3/Ed25519 check) and `arlog_get_proof_detail` (UTF-8-safe byte-ranged output drill-down + `env_passed_keys`).
+The `izenberk/arlog` repository organizes full reference guides by topic:
+
+- **Overview & Quickstart:** [README.md](https://github.com/izenberk/arlog/blob/main/README.md)
+- **MCP & Security Policy:** [docs/guides/mcp-and-security.md](https://github.com/izenberk/arlog/blob/main/docs/guides/mcp-and-security.md)
+- **Cross-Machine E2EE Sync:** [docs/guides/cross-machine-sync.md](https://github.com/izenberk/arlog/blob/main/docs/guides/cross-machine-sync.md)
+- **CLI Reference & Storage:** [docs/guides/cli-reference.md](https://github.com/izenberk/arlog/blob/main/docs/guides/cli-reference.md)
+- **Release History:** [CHANGELOG.md](https://github.com/izenberk/arlog/blob/main/CHANGELOG.md)
 
 ## MCP Server Configuration (`.mcp.json`)
 
@@ -118,13 +127,4 @@ arlog sync watch --relay http://100.64.0.10:8787
     }
   }
 }
-```
-
-## Display Timezone (`--tz`)
-
-Override UTC display timestamps cleanly across `status`, `report`, `tail`, and `replay` without mutating canonical UTC ledger events:
-
-```bash
-arlog status --handoff --tz +07:00
-ARLOG_TZ=+07:00 arlog tail -n 10
 ```

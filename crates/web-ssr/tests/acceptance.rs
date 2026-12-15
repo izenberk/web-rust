@@ -95,12 +95,59 @@ fn arlog_tool_page_renders_dbeaver_download_hero_and_variations() {
         html.contains("id=\"dl-primary-btn\""),
         "missing instant download CTA button"
     );
-    assert!(html.contains("data-dl-platform=\"linux-x64\""));
-    assert!(html.contains("data-dl-platform=\"portable\""));
-    assert!(html.contains("/downloads/arlog-v2.2.0-linux-x86_64-bundle.tar.gz"));
-    assert!(html.contains("/downloads/agent-skills-v2.2.0.tar.gz"));
+    assert!(html.contains("https://github.com/izenberk/arlog/releases/tag/v2.3.2"));
+    assert!(html.contains("https://raw.githubusercontent.com/izenberk/arlog/main/install.sh"));
+    assert!(html.contains("cargo install --git https://github.com/izenberk/arlog --tag v2.3.2"));
+    assert!(html.contains("docs/guides/mcp-and-security.md"));
+    assert!(html.contains("docs/guides/cross-machine-sync.md"));
+    assert!(html.contains("docs/guides/cli-reference.md"));
+    assert!(html.contains("CHANGELOG.md"));
+    assert!(html.contains("/downloads/agent-skills-v2.3.2.tar.gz"));
     assert!(html.contains("/downloads/install.sh"));
     assert!(html.contains("/downloads/SHA256SUMS"));
+    assert!(html.contains("Bash (Linux / macOS / WSL)"));
+    assert!(
+        !html.contains("POSIX Shell (Linux / macOS / WSL)"),
+        "web installer badge must be Bash, not POSIX Shell"
+    );
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn agent_skills_page_renders_five_phases_cross_cutting_and_skill_md_previews() {
+    let (dir, store) = temp_store("agent-skills");
+    let snap = store.snapshot();
+    let skills = snap
+        .find_tool("agent-skills")
+        .expect("agent-skills tool exists");
+
+    let html = render_tool_detail(skills, &[], DEFAULT_SITE_ORIGIN);
+    assert!(html.contains("id=\"inspect-skills\""));
+    assert!(html.contains("5 SEQUENTIAL PHASES"));
+    assert!(html.contains("1 CROSS-CUTTING SKILL"));
+    for sk in [
+        "req-analyzer",
+        "jit-spec",
+        "spec-implement",
+        "redteam-review",
+        "session-handoff",
+        "arlog-ops",
+    ] {
+        assert!(
+            html.contains(&format!("id=\"skill-src-{sk}\"")),
+            "missing SKILL.md preview block for {sk}"
+        );
+        assert!(
+            html.contains(&format!("data-copy-target=\"skill-src-{sk}\"")),
+            "missing copy button target for {sk}"
+        );
+    }
+    assert!(html.contains("arlog skill install --gemini --force"));
+    assert!(html.contains("~/.claude/skills"));
+    assert!(html.contains("~/.codex/skills"));
+    assert!(html.contains(".agents/skills"));
+    assert!(html.contains("agent-skills-v2.3.2.tar.gz"));
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -177,7 +224,11 @@ fn admin_studio_blocks_implicit_enter_submit_and_supports_notion_obsidian_enter_
 
 #[test]
 fn editorial_css_implements_responsive_pc_tablet_mobile_article_layout() {
-    assert_eq!(EDITORIAL_CSS_PATH, "/assets/editorial-v6.css");
+    assert_eq!(EDITORIAL_CSS_PATH, "/assets/editorial-v7.css");
+    assert!(
+        EDITORIAL_CSS.contains(".skill-preview-card"),
+        "editorial CSS must style collapsible SKILL.md preview disclosures"
+    );
     assert!(
         !EDITORIAL_CSS.contains("68ch"),
         "legacy 68ch narrow prose cap must be removed"

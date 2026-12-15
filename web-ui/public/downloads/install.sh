@@ -1,45 +1,59 @@
 #!/usr/bin/env bash
-# Verified remote installer for arlog v2.2.0 + Global Agent Skills bundle.
-# Verifies SHA-256 against SHA256SUMS before extracting or writing any target files.
+# Verified remote Bash installer for Global Agent Skills v2.3.2
+# (5 Sequential Phases + 1 Cross-Cutting arlog-ops v2.3 skill).
+# Enforces HTTPS by default and verifies SHA-256 against SHA256SUMS before unpacking.
 set -euo pipefail
 
-BASE_URL="${BASE_URL:-}"
-MODE="${MODE:-auto}"
-BIN_DIR="${BIN_DIR:-${HOME}/.local/bin}"
+BASE_URL="${BASE_URL:-https://izenberk.com}"
+MODE="${MODE:-skills-only}"
 SKILLS_DIR="${SKILLS_DIR:-${HOME}/.gemini/config/skills}"
+ALLOW_INSECURE_HTTP=0
 
-FULL_ARCHIVE="arlog-v2.2.0-linux-x86_64-bundle.tar.gz"
-SKILLS_ARCHIVE="agent-skills-v2.2.0.tar.gz"
+SKILLS_ARCHIVE="agent-skills-v2.3.2.tar.gz"
 MAX_SHA256SUMS_BYTES=8192
 MAX_ARCHIVE_BYTES=3145728
+
+require_value() {
+  if [[ $# -lt 2 || -z "$2" ]]; then
+    echo "ERROR: $1 requires a value" >&2
+    exit 2
+  fi
+}
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --base-url)
+      require_value "$@"
       BASE_URL="$2"
       shift 2
       ;;
     --mode)
+      require_value "$@"
       MODE="$2"
       shift 2
       ;;
-    --bin-dir)
-      BIN_DIR="$2"
-      shift 2
-      ;;
     --skills-dir)
+      require_value "$@"
       SKILLS_DIR="$2"
       shift 2
       ;;
+    --allow-insecure-http)
+      ALLOW_INSECURE_HTTP=1
+      shift
+      ;;
     -h|--help)
       cat <<USAGE
-Usage: install.sh --base-url https://<mission-control-host> [options]
+Usage: install.sh [options]
 
 Options:
-  --base-url URL     Origin serving /downloads/* (or set BASE_URL env var)
-  --mode MODE        auto | full | skills-only (default: auto)
-  --bin-dir DIR      Target directory for arlog binary (default: ~/.local/bin)
-  --skills-dir DIR   Target directory for global skills (default: ~/.gemini/config/skills)
+  --base-url URL          Origin serving /downloads/* (default: https://izenberk.com)
+  --mode MODE             skills-only | auto (default: skills-only)
+  --skills-dir DIR        Target directory for global skills (default: ~/.gemini/config/skills)
+                          Examples: ~/.claude/skills, ~/.codex/skills, <repo>/.agents/skills
+  --allow-insecure-http   Allow plain http:// --base-url for local development/testing only
+
+Note: To install the arlog v2.3.2 CLI binary itself, run:
+  curl -fsSL https://raw.githubusercontent.com/izenberk/arlog/main/install.sh | sh
 USAGE
       exit 0
       ;;
@@ -50,36 +64,43 @@ USAGE
   esac
 done
 
+BASE_URL="${BASE_URL%/}"
+
 if [[ -z "${BASE_URL}" ]]; then
-  echo "ERROR: --base-url (or BASE_URL) is required, e.g. BASE_URL=https://your-host.example" >&2
+  echo "ERROR: --base-url (or BASE_URL) must not be empty" >&2
   exit 2
 fi
 
-if [[ ! "${BASE_URL}" =~ ^https?://[A-Za-z0-9._:-]+$ ]]; then
-  echo "ERROR: invalid BASE_URL format (expected scheme://host[:port]): ${BASE_URL}" >&2
-  exit 2
-fi
-
-if [[ "${MODE}" == "auto" ]]; then
-  os="$(uname -s)"
-  arch="$(uname -m)"
-  if [[ "${os}" == "Linux" && "${arch}" == "x86_64" ]]; then
-    MODE="full"
-  else
-    echo "INFO: detected ${os}/${arch}; selecting portable skills-only archive (build arlog from source on non-Linux-x86_64)."
-    MODE="skills-only"
+if [[ "${ALLOW_INSECURE_HTTP}" == "1" ]]; then
+  if [[ ! "${BASE_URL}" =~ ^https?://[A-Za-z0-9._:-]+$ ]]; then
+    echo "ERROR: invalid BASE_URL format (expected http(s)://host[:port]): ${BASE_URL}" >&2
+    exit 2
   fi
+  CURL_PROTO="=http,https"
+else
+  if [[ "${BASE_URL}" =~ ^http:// ]]; then
+    echo "ERROR: plain http:// is rejected by default; use https:// (or pass --allow-insecure-http for local dev): ${BASE_URL}" >&2
+    exit 2
+  fi
+  if [[ ! "${BASE_URL}" =~ ^https://[A-Za-z0-9._:-]+$ ]]; then
+    echo "ERROR: invalid BASE_URL format (expected https://host[:port]): ${BASE_URL}" >&2
+    exit 2
+  fi
+  CURL_PROTO="=https"
 fi
 
 case "${MODE}" in
-  full)
-    TARGET_ARCHIVE="${FULL_ARCHIVE}"
-    ;;
-  skills-only)
+  skills-only|auto)
     TARGET_ARCHIVE="${SKILLS_ARCHIVE}"
     ;;
+  full)
+    echo "ERROR: --mode full is retired; arlog v2.3.2 binaries now install from GitHub Releases:" >&2
+    echo "  curl -fsSL https://raw.githubusercontent.com/izenberk/arlog/main/install.sh | sh" >&2
+    echo "Use --mode skills-only (default) to install the 6 Global Agent Skills." >&2
+    exit 2
+    ;;
   *)
-    echo "ERROR: invalid --mode '${MODE}' (expected auto, full, or skills-only)" >&2
+    echo "ERROR: invalid --mode '${MODE}' (expected skills-only or auto)" >&2
     exit 2
     ;;
 esac
@@ -91,7 +112,7 @@ cleanup() {
 trap cleanup EXIT
 
 echo "==> Fetching SHA256SUMS from ${BASE_URL}/downloads/SHA256SUMS"
-curl -fsSL --proto '=http,https' --max-filesize "${MAX_SHA256SUMS_BYTES}"   "${BASE_URL}/downloads/SHA256SUMS" -o "${TMP_DIR}/SHA256SUMS"
+curl -fsSL --proto "${CURL_PROTO}" --max-filesize "${MAX_SHA256SUMS_BYTES}"   "${BASE_URL}/downloads/SHA256SUMS" -o "${TMP_DIR}/SHA256SUMS"
 
 EXPECTED_LINE="$(awk -v f="${TARGET_ARCHIVE}" '$2 == f && NF == 2 { print; exit }' "${TMP_DIR}/SHA256SUMS")"
 if [[ -z "${EXPECTED_LINE}" ]]; then
@@ -101,7 +122,7 @@ fi
 printf '%s\n' "${EXPECTED_LINE}" > "${TMP_DIR}/expected.sha256"
 
 echo "==> Downloading ${TARGET_ARCHIVE}"
-curl -fsSL --proto '=http,https' --max-filesize "${MAX_ARCHIVE_BYTES}"   "${BASE_URL}/downloads/${TARGET_ARCHIVE}" -o "${TMP_DIR}/${TARGET_ARCHIVE}"
+curl -fsSL --proto "${CURL_PROTO}" --max-filesize "${MAX_ARCHIVE_BYTES}"   "${BASE_URL}/downloads/${TARGET_ARCHIVE}" -o "${TMP_DIR}/${TARGET_ARCHIVE}"
 
 echo "==> Verifying SHA-256 integrity"
 (
@@ -125,8 +146,4 @@ if [[ -z "${EXTRACT_ROOT}" || ! -x "${EXTRACT_ROOT}/install.sh" ]]; then
   exit 1
 fi
 
-if [[ "${MODE}" == "full" ]]; then
-  "${EXTRACT_ROOT}/install.sh" --bin-dir "${BIN_DIR}" --skills-dir "${SKILLS_DIR}"
-else
-  "${EXTRACT_ROOT}/install.sh" --skills-dir "${SKILLS_DIR}" --skills-only
-fi
+"${EXTRACT_ROOT}/install.sh" --skills-dir "${SKILLS_DIR}"

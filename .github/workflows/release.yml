@@ -4,6 +4,12 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing semver git tag to build and publish (e.g. v0.2.9)"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -18,19 +24,30 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      release_tag: ${{ steps.resolve_tag.outputs.tag }}
 
     steps:
-      - name: Validate release tag format
+      - name: Resolve and validate release tag format
+        id: resolve_tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          TAG="${GITHUB_REF_NAME}"
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${INPUT_TAG}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
           if [[ ${#TAG} -gt 64 || ! "${TAG}" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-.][A-Za-z0-9.]+)?$ ]]; then
             echo "ERROR: tag '${TAG}' does not match deploy-pull.sh semver contract (vX.Y.Z)" >&2
             exit 1
           fi
+          printf 'tag=%s\n' "${TAG}" >> "${GITHUB_OUTPUT}"
 
-      - name: Checkout repository
+      - name: Checkout repository at release tag
         uses: actions/checkout@v4
         with:
+          ref: ${{ steps.resolve_tag.outputs.tag }}
           persist-credentials: false
 
       - name: Setup Node.js for embedded web-ui build
@@ -40,7 +57,7 @@ jobs:
           cache: npm
           cache-dependency-path: web-ui/package-lock.json
 
-      - name: Verify packaged arlog tooling bundle integrity
+      - name: Verify packaged Global Agent Skills bundle integrity
         run: bash scripts/package-arlog-bundle.sh --verify
 
       - name: Verify and build embedded web-ui bundle
@@ -101,6 +118,7 @@ jobs:
             curl -fsS "http://127.0.0.1:${SMOKE_PORT}/lab" | grep -q 'MISSION CONTROL'
             curl -fsS "http://127.0.0.1:${SMOKE_PORT}/articles" | grep -q 'Articles'
             curl -fsS "http://127.0.0.1:${SMOKE_PORT}/tools/arlog" | grep -q 'id="dl-hero"'
+            curl -fsS "http://127.0.0.1:${SMOKE_PORT}/tools/agent-skills" | grep -q 'id="inspect-skills"'
             curl -fsS "http://127.0.0.1:${SMOKE_PORT}/about" | grep -q 'About'
             curl -fsSL "http://127.0.0.1:${SMOKE_PORT}/arlog" | grep -q 'id="dl-hero"'
             curl -fsSL "http://127.0.0.1:${SMOKE_PORT}/docs" | grep -q 'Tools &amp; My Env'
@@ -152,9 +170,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
+          tag_name: ${{ needs.build.outputs.release_tag }}
           files: |
             dist-release/mission-control-linux-x86_64
             dist-release/mission-control-linux-x86_64.sha256
           fail_on_unmatched_files: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          prerelease: ${{ contains(needs.build.outputs.release_tag, '-') }}
           generate_release_notes: true

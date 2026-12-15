@@ -1,0 +1,40 @@
+# Systemd oneshot updater service for Pull-Only VPS auto-deploy (Spec 19).
+# Replace <VPS_USER> and <GITHUB_OWNER>/<GITHUB_REPO> before installing to:
+#   /etc/systemd/system/mission-control-updater.service
+# Pair with mission-control-updater.timer, then run:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now mission-control-updater.timer
+#
+# Note: NoNewPrivileges and RestrictSUIDSGID are intentionally omitted here because
+# deploy-pull.sh invokes least-privilege `sudo -n /usr/bin/systemctl restart mission-control`.
+# The long-running mission-control.service keeps full NoNewPrivileges=true sandboxing.
+
+[Unit]
+Description=Mission Control Pull-Only Release Updater
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=<VPS_USER>
+Group=<VPS_USER>
+WorkingDirectory=/opt/mission-control
+Environment=GITHUB_REPO=<GITHUB_OWNER>/<GITHUB_REPO>
+Environment=AUTO_ROLLBACK=1
+ExecStart=/opt/mission-control/deploy-pull.sh latest
+TimeoutStartSec=180
+
+# Filesystem & kernel hardening (compatible with setuid sudo for systemctl restart)
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ProtectKernelModules=true
+LockPersonality=true
+ReadWritePaths=/opt/mission-control
+
+# Resource bounds for unattended updater runs
+MemoryMax=256M
+CPUQuota=50%
+TasksMax=32

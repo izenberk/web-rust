@@ -105,7 +105,7 @@ export class ArlogToolkitView {
 
   private bindStaticControls(): void {
     const origin = window.location.origin;
-    const oneLiner = buildInstallCommand(origin, "auto");
+    const oneLiner = buildInstallCommand(origin, "skills-only");
     this.installCmdEl.textContent = oneLiner;
 
     this.btnCopyInstall.addEventListener("click", () => {
@@ -122,19 +122,20 @@ export class ArlogToolkitView {
     this.metaEl.textContent = this.manifestStatus;
 
     this.artifactsGrid.replaceChildren();
+    const hasFullBundle = this.manifest.artifacts.some((a) => a.kind === "full_bundle");
     for (const art of this.manifest.artifacts) {
+      const isFeatured =
+        art.kind === "full_bundle" || (!hasFullBundle && art.kind === "skills_only");
       const card = document.createElement("article");
-      card.className =
-        art.kind === "full_bundle"
-          ? "bento-card bento-card-featured artifact-card"
-          : "bento-card artifact-card";
+      card.className = isFeatured
+        ? "bento-card bento-card-featured artifact-card"
+        : "bento-card artifact-card";
 
       const top = document.createElement("div");
       top.className = "bento-top";
 
       const badge = document.createElement("span");
-      badge.className =
-        art.kind === "full_bundle" ? "bento-badge bento-badge-live" : "bento-badge";
+      badge.className = isFeatured ? "bento-badge bento-badge-live" : "bento-badge";
       badge.textContent = kindBadgeText(art.kind);
 
       const sizeEl = document.createElement("span");
@@ -165,7 +166,7 @@ export class ArlogToolkitView {
       actionsRow.className = "artifact-actions";
 
       const dlLink = document.createElement("a");
-      dlLink.className = art.kind === "full_bundle" ? "btn btn-primary" : "btn btn-link";
+      dlLink.className = isFeatured ? "btn btn-primary" : "btn btn-link";
       dlLink.href = art.url;
       dlLink.setAttribute("download", art.filename);
       dlLink.textContent = `Download (${formatBytes(art.size_bytes)})`;

@@ -43,7 +43,7 @@
       if (key === "portable") portable = cards[i];
     }
 
-    var target = matched || portable;
+    var target = matched;
     if (!target) return;
 
     var url = target.getAttribute("data-dl-url");
@@ -67,9 +67,7 @@
     if (hSub && subtitle) hSub.textContent = subtitle;
     if (fMeta && filename) fMeta.textContent = filename + " \u00b7 SHA-256 verified";
     if (det) {
-      det.textContent = matched
-        ? "Detected: " + detected.label + " \u00b7 Native static bundle"
-        : "Detected: " + detected.label + " \u00b7 Portable Skills recommended";
+      det.textContent = "Detected: " + detected.label + " \u00b7 Native bundle";
     }
     target.classList.add("variation-card-detected");
     var topRow = target.querySelector(".variation-top");
@@ -103,7 +101,7 @@
     );
   }
 
-  // 2. One-click clipboard copy buttons
+  // 2. One-click clipboard copy buttons (inline text or target element ID)
   function bindCopyButtons() {
     var buttons = document.querySelectorAll("[data-copy-text]");
     for (var i = 0; i < buttons.length; i++) {
@@ -111,6 +109,16 @@
         var btn = ev.currentTarget;
         var text = btn.getAttribute("data-copy-text") || "";
         copyWithFeedback(btn, text);
+      });
+    }
+    var targetButtons = document.querySelectorAll("[data-copy-target]");
+    for (var j = 0; j < targetButtons.length; j++) {
+      targetButtons[j].addEventListener("click", function (ev) {
+        var btn = ev.currentTarget;
+        var targetId = btn.getAttribute("data-copy-target") || "";
+        var el = targetId ? document.getElementById(targetId) : null;
+        if (!el) return;
+        copyWithFeedback(btn, el.textContent || "");
       });
     }
   }

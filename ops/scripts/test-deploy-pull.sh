@@ -1,67 +1,100 @@
 #!/usr/bin/env bash
-# Deterministic Spec 06 acceptance & red-team test suite for release workflow,
-# systemd template, secret hygiene, and end-to-end mock-server verification of deploy-pull.sh.
+# Deterministic Spec 06 & Spec 19 acceptance & red-team test suite for CI/release workflows,
+# systemd templates (app + pull updater timer), secret hygiene, and end-to-end mock-server
+# verification of deploy-pull.sh (idempotency, flock, auto-rollback & failed-SHA quarantine).
 
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 DEPLOY_SCRIPT="${REPO_ROOT}/ops/scripts/deploy-pull.sh"
-WORKFLOW_FILE="${REPO_ROOT}/.github/workflows/release.yml"
+CI_WORKFLOW="${REPO_ROOT}/.github/workflows/ci.yml"
+RELEASE_WORKFLOW="${REPO_ROOT}/.github/workflows/release.yml"
 SERVICE_TEMPLATE="${REPO_ROOT}/ops/systemd/mission-control.service.template"
+UPDATER_SERVICE_TEMPLATE="${REPO_ROOT}/ops/systemd/mission-control-updater.service.template"
+UPDATER_TIMER_TEMPLATE="${REPO_ROOT}/ops/systemd/mission-control-updater.timer.template"
 ENV_EXAMPLE="${REPO_ROOT}/.env.example"
 
-echo "==> Oracle 1: Shell syntax and strict YAML GitHub release workflow integrity"
+echo "==> Oracle 1: Shell syntax and strict YAML GitHub CI & release workflow integrity"
 bash -n "${DEPLOY_SCRIPT}"
 bash -n "${BASH_SOURCE[0]}"
 
 python3 -c '
 import re, sys
 
-wf_path = sys.argv[1]
-text = open(wf_path, "r", encoding="utf-8").read()
+ci_path, rel_path = sys.argv[1], sys.argv[2]
+ci_text = open(ci_path, "r", encoding="utf-8").read()
+rel_text = open(rel_path, "r", encoding="utf-8").read()
 
-# Validate real YAML syntax when PyYAML is available (installed on Ubuntu/CI).
 try:
     import yaml  # type: ignore
-    parsed = yaml.safe_load(text)
-    assert isinstance(parsed, dict) and "jobs" in parsed, "release.yml must parse as a workflow mapping"
-    assert "build" in parsed["jobs"] and "publish" in parsed["jobs"], "release.yml must split build and publish jobs"
-    assert parsed["jobs"]["build"]["permissions"]["contents"] == "read", "build job must be read-only"
-    assert parsed["jobs"]["publish"]["permissions"]["contents"] == "write", "publish job must hold contents: write"
+    ci_doc = yaml.safe_load(ci_text)
+    assert isinstance(ci_doc, dict) and "jobs" in ci_doc, "ci.yml must parse as a workflow mapping"
+    assert ci_doc["permissions"]["contents"] == "read", "ci.yml must be read-only"
+    assert "verify" in ci_doc["jobs"], "ci.yml must define verify job"
+
+    rel_doc = yaml.safe_load(rel_text)
+    assert isinstance(rel_doc, dict) and "jobs" in rel_doc, "release.yml must parse as a workflow mapping"
+    assert "build" in rel_doc["jobs"] and "publish" in rel_doc["jobs"], "release.yml must split build and publish jobs"
+    assert rel_doc["jobs"]["build"]["permissions"]["contents"] == "read", "build job must be read-only"
+    assert rel_doc["jobs"]["publish"]["permissions"]["contents"] == "write", "publish job must hold contents: write"
 except ModuleNotFoundError:
     pass
 
-required_markers = [
+ci_required = [
+    "contents: read",
+    "actions/checkout@v4",
+    "persist-credentials: false",
+    "bash scripts/package-arlog-bundle.sh --verify",
+    "npm run typecheck",
+    "npm run test",
+    "npm run build",
+    "cargo fmt --all -- --check",
+    "cargo clippy --workspace --all-targets --locked -- -D warnings",
+    "cargo test --workspace --locked",
+    "bash ops/scripts/test-deploy-pull.sh",
+]
+for m in ci_required:
+    assert m in ci_text, f"ci.yml missing required marker: {m}"
+assert "contents: write" not in ci_text, "ci.yml must not request write permissions"
+
+rel_required = [
+    "workflow_dispatch:",
     "contents: write",
     "actions/checkout@v4",
     "persist-credentials: false",
     "dtolnay/rust-toolchain@stable",
     "Swatinem/rust-cache@v2",
     "softprops/action-gh-release@v2",
+    "tag_name: ${{ needs.build.outputs.release_tag }}",
     "fail_on_unmatched_files: true",
     "secrets.GITHUB_TOKEN",
     "x86_64-unknown-linux-musl",
     "npm run build",
     "test -s dist/index.html",
     "bash ops/scripts/test-deploy-pull.sh",
+    "/tools/agent-skills",
     "mission-control-linux-x86_64",
     "mission-control-linux-x86_64.sha256",
 ]
-for m in required_markers:
-    assert m in text, f"release.yml missing required marker: {m}"
+for m in rel_required:
+    assert m in rel_text, f"release.yml missing required marker: {m}"
 
-assert text.index("npm run build") < text.index("cargo build --release"), \
+assert rel_text.index("npm run build") < rel_text.index("cargo build --release"), \
     "release.yml must build web-ui before cargo build --release"
 
-forbidden = re.findall(r"(?im)\b(ssh|scp|rsync|ssh-keyscan|appleboy/ssh-action)\b", text)
-assert not forbidden, f"release.yml must not contain SSH/push tooling: {forbidden}"
-' "${WORKFLOW_FILE}"
+for label, text in [("ci.yml", ci_text), ("release.yml", rel_text)]:
+    forbidden = re.findall(r"(?im)\b(ssh|scp|rsync|ssh-keyscan|appleboy/ssh-action)\b", text)
+    assert not forbidden, f"{label} must not contain SSH/push tooling: {forbidden}"
+' "${CI_WORKFLOW}" "${RELEASE_WORKFLOW}"
 
-echo "==> Oracle 2: Systemd sandboxing & cgroup resource bounds"
+echo "==> Oracle 2: Systemd sandboxing, updater timer & cgroup resource bounds"
 python3 -c '
 import sys
-text = open(sys.argv[1], "r", encoding="utf-8").read()
-required = [
+svc_text = open(sys.argv[1], "r", encoding="utf-8").read()
+upd_svc_text = open(sys.argv[2], "r", encoding="utf-8").read()
+upd_tmr_text = open(sys.argv[3], "r", encoding="utf-8").read()
+
+svc_required = [
     "Type=simple",
     "User=<VPS_USER>",
     "WorkingDirectory=/opt/mission-control",
@@ -82,9 +115,45 @@ required = [
     "TasksMax=64",
     "LimitNOFILE=4096",
 ]
-for item in required:
-    assert item in text, f"service template missing required directive: {item}"
-' "${SERVICE_TEMPLATE}"
+for item in svc_required:
+    assert item in svc_text, f"service template missing required directive: {item}"
+
+upd_svc_required = [
+    "Type=oneshot",
+    "User=<VPS_USER>",
+    "Environment=GITHUB_REPO=<GITHUB_OWNER>/<GITHUB_REPO>",
+    "Environment=AUTO_ROLLBACK=1",
+    "ExecStart=/opt/mission-control/deploy-pull.sh latest",
+    "TimeoutStartSec=180",
+    "ProtectSystem=strict",
+    "ProtectHome=true",
+    "PrivateTmp=true",
+    "ReadWritePaths=/opt/mission-control",
+    "MemoryMax=256M",
+    "CPUQuota=50%",
+    "TasksMax=32",
+]
+for item in upd_svc_required:
+    assert item in upd_svc_text, f"updater service template missing required directive: {item}"
+upd_active_lines = [
+    ln.strip() for ln in upd_svc_text.splitlines() if ln.strip() and not ln.strip().startswith("#")
+]
+assert "NoNewPrivileges=true" not in upd_active_lines, \
+    "updater service must omit NoNewPrivileges=true so sudo systemctl restart works"
+assert "RestrictSUIDSGID=true" not in upd_active_lines, \
+    "updater service must omit RestrictSUIDSGID=true so setuid sudo works"
+
+upd_tmr_required = [
+    "OnBootSec=2min",
+    "OnUnitActiveSec=3min",
+    "RandomizedDelaySec=30s",
+    "Persistent=true",
+    "Unit=mission-control-updater.service",
+    "WantedBy=timers.target",
+]
+for item in upd_tmr_required:
+    assert item in upd_tmr_text, f"updater timer template missing required directive: {item}"
+' "${SERVICE_TEMPLATE}" "${UPDATER_SERVICE_TEMPLATE}" "${UPDATER_TIMER_TEMPLATE}"
 
 echo "==> Oracle 3: Zero hardcoded secrets & placeholder hygiene scan"
 python3 -c '
@@ -100,9 +169,9 @@ for p in files:
     assert not m, f"secret pattern found in {p}: {m.group(0)}"
     for ip in pat_ipv4.findall(text):
         assert ip == "127.0.0.1", f"non-loopback hardcoded IPv4 {ip} found in {p}"
-' "${WORKFLOW_FILE}" "${SERVICE_TEMPLATE}" "${DEPLOY_SCRIPT}" "${ENV_EXAMPLE}"
+' "${CI_WORKFLOW}" "${RELEASE_WORKFLOW}" "${SERVICE_TEMPLATE}" "${UPDATER_SERVICE_TEMPLATE}" "${UPDATER_TIMER_TEMPLATE}" "${DEPLOY_SCRIPT}" "${ENV_EXAMPLE}"
 
-echo "==> Oracle 4: Input, host, repo-dot, and token validation gates"
+echo "==> Oracle 4: Input, host, repo-dot, toggle, and token validation gates"
 assert_exit() {
   local expected="$1"
   local label="$2"
@@ -123,8 +192,10 @@ assert_exit 1 "traversal tag" env GITHUB_REPO="octocat/mission-control" bash "${
 assert_exit 1 "shell-inject tag" env GITHUB_REPO="octocat/mission-control" bash "${DEPLOY_SCRIPT}" "v1.0.0;id"
 assert_exit 1 "oversized tag" env GITHUB_REPO="octocat/mission-control" bash "${DEPLOY_SCRIPT}" "v1.0.0-$(printf 'a%.0s' {1..70})"
 assert_exit 1 "health host SSRF" env GITHUB_REPO="octocat/mission-control" HEALTH_HOST="127.0.0.1/ok#" bash "${DEPLOY_SCRIPT}"
+assert_exit 1 "invalid FORCE_DEPLOY" env GITHUB_REPO="octocat/mission-control" FORCE_DEPLOY="yes" bash "${DEPLOY_SCRIPT}"
+assert_exit 1 "invalid AUTO_ROLLBACK" env GITHUB_REPO="octocat/mission-control" AUTO_ROLLBACK="2" bash "${DEPLOY_SCRIPT}"
 
-echo "==> Oracles 5, 6, 7 & Red-Team Negative Cases: Mock GitHub API, cross-origin auth guard, chunked cap & rollback"
+echo "==> Oracles 5–10 & Red-Team Negative Cases: Mock GitHub API, idempotency, flock, auto-rollback & quarantine"
 SANDBOX="$(mktemp -d)"
 SERVER_PID=""
 cleanup_sandbox() {
@@ -138,21 +209,28 @@ trap cleanup_sandbox EXIT
 
 PORTS_FILE="${SANDBOX}/ports.json"
 STATE_FILE="${SANDBOX}/state.json"
+OPT_DIR="${SANDBOX}/opt/mission-control"
+mkdir -p "${OPT_DIR}"
 
-python3 - "${PORTS_FILE}" "${STATE_FILE}" <<'PY' &
+python3 - "${PORTS_FILE}" "${STATE_FILE}" "${OPT_DIR}/app" <<'PY' &
 import hashlib, http.server, json, os, socketserver, sys, threading
 
-ports_file, state_file = sys.argv[1], sys.argv[2]
+ports_file, state_file, live_app_path = sys.argv[1], sys.argv[2], sys.argv[3]
 
 good_bin = b"#!/bin/sh\necho mission-control-v0.1.0\n"
 good_sha = hashlib.sha256(good_bin).hexdigest()
 bad_bin = b"#!/bin/sh\necho tampered-binary\n"
+v2_broken_bin = b"#!/bin/sh\necho mission-control-v0.2.0-broken\n"
+v2_broken_sha = hashlib.sha256(v2_broken_bin).hexdigest()
+v2_fixed_bin = b"#!/bin/sh\necho mission-control-v0.2.1-fixed\n"
+v2_fixed_sha = hashlib.sha256(v2_fixed_bin).hexdigest()
 
 state = {
     "mode": "good",
     "api_auth_seen": False,
     "s3_auth_leaked": False,
     "health_calls": 0,
+    "bin_downloads": 0,
 }
 lock = threading.Lock()
 
@@ -171,9 +249,11 @@ class S3Handler(http.server.BaseHTTPRequestHandler):
                 state["s3_auth_leaked"] = True
                 persist_state()
             mode = state["mode"]
+            if self.path == "/blob/bin":
+                state["bin_downloads"] += 1
+                persist_state()
 
         if mode == "chunked_overflow" and self.path == "/blob/sha":
-            # Stream > MAX_SHA256_BYTES (256 B) using chunked encoding without Content-Length.
             self.send_response(200)
             self.send_header("Transfer-Encoding", "chunked")
             self.end_headers()
@@ -182,12 +262,23 @@ class S3Handler(http.server.BaseHTTPRequestHandler):
             return
 
         if self.path == "/blob/bin":
-            body = bad_bin if mode == "bad_sha" else good_bin
+            if mode == "bad_sha":
+                body = bad_bin
+            elif mode == "v2_health_fail":
+                body = v2_broken_bin
+            elif mode == "v2_fixed":
+                body = v2_fixed_bin
+            else:
+                body = good_bin
         elif self.path == "/blob/sha":
             if mode == "bad_sha_path":
                 body = f"{good_sha}  /etc/passwd\n".encode("utf-8")
             elif mode == "crlf_sha":
                 body = f"{good_sha}  mission-control-linux-x86_64\r\n".encode("utf-8")
+            elif mode == "v2_health_fail":
+                body = f"{v2_broken_sha}  mission-control-linux-x86_64\n".encode("utf-8")
+            elif mode == "v2_fixed":
+                body = f"{v2_fixed_sha}  mission-control-linux-x86_64\n".encode("utf-8")
             else:
                 body = f"{good_sha}  mission-control-linux-x86_64\n".encode("utf-8")
         else:
@@ -213,6 +304,7 @@ class ApiHandler(http.server.BaseHTTPRequestHandler):
             with lock:
                 state["mode"] = new_mode
                 state["health_calls"] = 0
+                state["bin_downloads"] = 0
                 state["s3_auth_leaked"] = False
                 persist_state()
             self.send_response(204)
@@ -228,7 +320,20 @@ class ApiHandler(http.server.BaseHTTPRequestHandler):
                 calls = state["health_calls"]
                 mode = state["mode"]
                 persist_state()
-            if mode == "health_fail" or (mode == "good" and calls == 1):
+            live_content = b""
+            if os.path.isfile(live_app_path):
+                live_content = open(live_app_path, "rb").read()
+            if mode == "health_fail":
+                unhealthy = True
+            elif mode == "v2_health_fail":
+                # Broken v0.2.0 fails health; once auto-rolled back to v0.1.0, health succeeds!
+                unhealthy = b"v0.2.0-broken" in live_content
+            elif mode == "good" and calls == 1:
+                unhealthy = True
+            else:
+                unhealthy = False
+
+            if unhealthy:
                 body = b'{"status":"starting"}'
                 self.send_response(503)
             else:
@@ -325,8 +430,6 @@ for _ in $(seq 1 30); do
 done
 API_PORT="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["api_port"])' "${PORTS_FILE}")"
 
-OPT_DIR="${SANDBOX}/opt/mission-control"
-mkdir -p "${OPT_DIR}"
 printf 'original-v0.0.1-binary\n' > "${OPT_DIR}/app"
 chmod 0755 "${OPT_DIR}/app"
 
@@ -343,6 +446,7 @@ chmod 600 "${TOKEN_FILE}"
 
 MOCK_SYSTEMCTL="${SANDBOX}/mock-systemctl"
 RESTART_LOG="${SANDBOX}/systemctl.log"
+: > "${RESTART_LOG}"
 cat > "${MOCK_SYSTEMCTL}" <<EOF
 #!/usr/bin/env bash
 printf '%s\n' "\$*" >> "${RESTART_LOG}"
@@ -408,26 +512,74 @@ st = json.load(open(sys.argv[1]))
 assert st["api_auth_seen"] is True, f"expected Authorization header on GitHub API call: {st}"
 assert st["s3_auth_leaked"] is False, f"Authorization header leaked to redirected S3 host: {st}"
 assert st["health_calls"] == 2, f"expected 1 transient 503 + 1 healthy 200 retry: {st}"
+assert st["bin_downloads"] == 1, f"expected 1 binary download: {st}"
 ' "${STATE_FILE}"
 
-# Verify BIND_ADDR precedence in .env over APP_PORT
+# Oracle 8a: Idempotent SHA-256 skip (re-running latest on identical SHA skips binary download & restart)
+RESTARTS_BEFORE="$(wc -l < "${RESTART_LOG}")"
+curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/good"
+skip_out="$(run_deploy latest)"
+printf '%s\n' "${skip_out}" | grep -q "Already up to date"
+[[ "$(wc -l < "${RESTART_LOG}")" -eq "${RESTARTS_BEFORE}" ]]
+python3 -c 'import json,sys; st=json.load(open(sys.argv[1])); assert st["bin_downloads"] == 0, st' "${STATE_FILE}"
+
+# Oracle 8b: FORCE_DEPLOY=1 + BIND_ADDR precedence in .env forces re-download & restart
 cat > "${OPT_DIR}/.env" <<EOF
 APP_PORT=1
 BIND_ADDR="127.0.0.1:${API_PORT}"
 EOF
 curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/good"
-run_deploy latest
+FORCE_DEPLOY=1 run_deploy latest
+python3 -c 'import json,sys; st=json.load(open(sys.argv[1])); assert st["bin_downloads"] == 1, st' "${STATE_FILE}"
 
-# Oracle 7a: Healthcheck exhaustion exits 3 and prints rollback command
+# Oracle 9: Non-blocking flock guard prevents overlapping timer/manual runs
+if command -v flock >/dev/null 2>&1; then
+  RESTARTS_BEFORE_LOCK="$(wc -l < "${RESTART_LOG}")"
+  curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/good"
+  (
+    flock -x 9
+    lock_out="$(FORCE_DEPLOY=1 run_deploy latest)"
+    printf '%s\n' "${lock_out}" | grep -q "skipping overlapping run"
+  ) 9>"${OPT_DIR}/deploy.lock"
+  [[ "$(wc -l < "${RESTART_LOG}")" -eq "${RESTARTS_BEFORE_LOCK}" ]]
+  python3 -c 'import json,sys; st=json.load(open(sys.argv[1])); assert st["bin_downloads"] == 0, st' "${STATE_FILE}"
+fi
+
+# Oracle 10: AUTO_ROLLBACK=1 restores previous healthy binary, quarantines bad SHA, skips next poll, recovers on fix
+curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/v2_health_fail"
+set +e
+rb_out="$(AUTO_ROLLBACK=1 run_deploy latest 2>&1)"
+rc_rb=$?
+set -e
+[[ "${rc_rb}" -eq 3 ]] || { echo "FAIL: expected exit 3 after auto-rollback, got ${rc_rb}" >&2; exit 1; }
+printf '%s\n' "${rb_out}" | grep -q "AUTO-ROLLBACK SUCCEEDED"
+grep -q "mission-control-v0.1.0" "${OPT_DIR}/app"
+[[ -f "${OPT_DIR}/.failed-release.sha256" ]]
+
+# Next timer poll sees quarantined v0.2.0 SHA -> skips without downloading binary or restarting
+RESTARTS_BEFORE_QUARANTINE="$(wc -l < "${RESTART_LOG}")"
+curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/v2_health_fail"
+q_out="$(run_deploy latest 2>&1)"
+printf '%s\n' "${q_out}" | grep -q "skipping quarantined release"
+[[ "$(wc -l < "${RESTART_LOG}")" -eq "${RESTARTS_BEFORE_QUARANTINE}" ]]
+python3 -c 'import json,sys; st=json.load(open(sys.argv[1])); assert st["bin_downloads"] == 0, st' "${STATE_FILE}"
+
+# Publishing fixed v0.2.1 deploys cleanly and clears .failed-release.sha256
+curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/v2_fixed"
+run_deploy latest
+grep -q "mission-control-v0.2.1-fixed" "${OPT_DIR}/app"
+[[ ! -e "${OPT_DIR}/.failed-release.sha256" ]]
+
+# Oracle 7a: AUTO_ROLLBACK=0 healthcheck exhaustion exits 3 and prints manual rollback command
 curl -fsS -X POST "http://127.0.0.1:${API_PORT}/__set_mode/health_fail"
 set +e
-fail_out="$(run_deploy latest 2>&1)"
+fail_out="$(AUTO_ROLLBACK=0 FORCE_DEPLOY=1 run_deploy latest 2>&1)"
 rc_health=$?
 set -e
 [[ "${rc_health}" -eq 3 ]] || { echo "FAIL: expected exit 3 on healthcheck failure, got ${rc_health}" >&2; exit 1; }
 printf '%s\n' "${fail_out}" | grep -q "mv -f ${OPT_DIR}/app.prev ${OPT_DIR}/app"
 
-# Oracle 7b: Failed systemctl restart exits 3 and prints rollback command
+# Oracle 7b: AUTO_ROLLBACK=0 failed systemctl restart exits 3 and prints manual rollback command
 FAIL_SYSTEMCTL="${SANDBOX}/fail-systemctl"
 printf '#!/usr/bin/env bash\nexit 1\n' > "${FAIL_SYSTEMCTL}"
 chmod 0755 "${FAIL_SYSTEMCTL}"
@@ -442,6 +594,8 @@ restart_fail_out="$(
   SYSTEMCTL_BIN="${FAIL_SYSTEMCTL}" \
   USE_SUDO=0 \
   ALLOW_INSECURE_HTTP=1 \
+  AUTO_ROLLBACK=0 \
+  FORCE_DEPLOY=1 \
   HEALTH_RETRY_DELAY_SEC=0 \
   bash "${DEPLOY_SCRIPT}" latest 2>&1
 )"
@@ -450,4 +604,4 @@ set -e
 [[ "${rc_restart}" -eq 3 ]] || { echo "FAIL: expected exit 3 on restart failure, got ${rc_restart}" >&2; exit 1; }
 printf '%s\n' "${restart_fail_out}" | grep -q "mv -f ${OPT_DIR}/app.prev ${OPT_DIR}/app"
 
-echo "==> All Spec 06 deploy acceptance & red-team oracles passed."
+echo "==> All Spec 06 & Spec 19 deploy acceptance & red-team oracles passed."

@@ -1,35 +1,26 @@
 {
   "schema_version": 1,
-  "bundle_version": "2.2.0",
-  "arlog_version": "2.2.0",
-  "generated_utc": "2026-12-11T08:59:56Z",
+  "bundle_version": "2.3.2",
+  "arlog_version": "2.3.2",
+  "generated_utc": "2026-12-15T04:53:14Z",
   "artifacts": [
     {
-      "id": "arlog-bundle-linux-x86_64",
-      "filename": "arlog-v2.2.0-linux-x86_64-bundle.tar.gz",
-      "url": "/downloads/arlog-v2.2.0-linux-x86_64-bundle.tar.gz",
-      "platform": "linux-x86_64 (static-pie)",
-      "kind": "full_bundle",
-      "size_bytes": 3058033,
-      "sha256": "7989139accbfd4414b5eb70d99122037f4c7a645b681fa13e4b4bd766dbc9281"
-    },
-    {
       "id": "agent-skills-portable",
-      "filename": "agent-skills-v2.2.0.tar.gz",
-      "url": "/downloads/agent-skills-v2.2.0.tar.gz",
+      "filename": "agent-skills-v2.3.2.tar.gz",
+      "url": "/downloads/agent-skills-v2.3.2.tar.gz",
       "platform": "any OS (Linux / macOS / WSL)",
       "kind": "skills_only",
-      "size_bytes": 11662,
-      "sha256": "51502f816cf2f2fa2e50eb8fa6603b44629d9aaa6922239840aaf45520e92a1a"
+      "size_bytes": 18209,
+      "sha256": "4c4feedc4cc154f0ac9f6cd14f2eb98464510c4d742541fd3fbef8b01577aab7"
     },
     {
-      "id": "arlog-installer-sh",
+      "id": "agent-skills-installer-sh",
       "filename": "install.sh",
       "url": "/downloads/install.sh",
-      "platform": "POSIX bash + curl + sha256sum",
+      "platform": "Bash (Linux / macOS / WSL) + curl + sha256sum",
       "kind": "installer",
-      "size_bytes": 3802,
-      "sha256": "736c323b414e19f5b7dd702990e27d473a2679379e07f6e2f64a2a00f4bac7ec"
+      "size_bytes": 4512,
+      "sha256": "00906ef27f0d86a8a4370d39667dff9466be452ea246a852b4773a2adc7e6479"
     }
   ],
   "skills": [
@@ -57,6 +48,11 @@
       "name": "session-handoff",
       "stage": "Phase 5 \u00b7 Context Handoff",
       "files": 1
+    },
+    {
+      "name": "arlog-ops",
+      "stage": "Cross-Cutting \u00b7 arlog v2.3 Ledger Ops",
+      "files": 2
     }
   ]
 }

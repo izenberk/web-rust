@@ -60,12 +60,17 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
   it("keeps DEFAULT_BUNDLE_MANIFEST in exact SHA-256 & byte-size parity with public/downloads/manifest.json", () => {
     const parsed = parseBundleManifest(committedManifest as unknown);
     expect(parsed).not.toBeNull();
-    expect(parsed?.arlog_version).toBe("2.2.0");
+    expect(parsed?.arlog_version).toBe("2.3.2");
+    expect(parsed?.bundle_version).toBe("2.3.2");
     expect(parsed?.arlog_version).toBe(DEFAULT_BUNDLE_MANIFEST.arlog_version);
     expect(parsed?.artifacts).toEqual(DEFAULT_BUNDLE_MANIFEST.artifacts);
+    expect(parsed?.artifacts.length).toBe(2);
+    const installer = parsed?.artifacts.find((a) => a.kind === "installer");
+    expect(installer?.platform).toContain("Bash (Linux / macOS / WSL)");
+    expect(installer?.platform).not.toContain("POSIX");
     expect(parsed?.skills).toEqual(DEFAULT_BUNDLE_MANIFEST.skills);
-    expect(parsed?.skills.length).toBe(5);
-    expect(parsed?.skills.some((s) => s.name === "arlog-ops")).toBe(false);
+    expect(parsed?.skills.length).toBe(6);
+    expect(parsed?.skills.some((s) => s.name === "arlog-ops")).toBe(true);
   });
 
   it("fails closed on malformed, traversal, bad-hash, or oversized manifest payloads", () => {
@@ -107,9 +112,7 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
     expect(buildInstallCommand("https://mc.izenberk.dev")).toBe(
       "curl -fsSL https://mc.izenberk.dev/downloads/install.sh | bash -s -- --base-url https://mc.izenberk.dev",
     );
-    expect(buildInstallCommand("http://127.0.0.1:8080", "skills-only")).toContain(
-      "--mode skills-only",
-    );
+    expect(buildInstallCommand("http://127.0.0.1:8080", "auto")).toContain("--mode auto");
     expect(buildInstallCommand("https://evil.com;rm -rf /")).toContain(
       "https://mission-control.example",
     );
@@ -161,8 +164,19 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
     const readOnlyMatches = filterDocEntries(TOOL_DOC_ENTRIES, "arlog", "--read-only");
     expect(readOnlyMatches.length).toBeGreaterThan(0);
 
-    // v2.2.0 proof policy gates, env scrubbing, stack presets & v2.1+ cross-machine E2EE sync oracles
-    for (const v22Term of [
+    // v2.3.2 policy seal, remembered sync remotes, Windows/Node hardening & v2.2/v2.1 oracles
+    for (const v23Term of [
+      "arlog policy seal",
+      "CONFIG_SEAL_MISMATCH",
+      "arlog sync remote",
+      "--disable-git-fallback",
+      "ARLOG_RELAY",
+      "NO_COLOR=1",
+      "denied_arg_patterns",
+      "UNTRUSTED_DATA_NOT_INSTRUCTIONS",
+      "TEST_SUITE_MODIFIED",
+      "Vitest",
+      "%APPDATA%",
       "required_completion_suite",
       "REQUIRED_SUITE_INCOMPLETE",
       "proof_env",
@@ -177,10 +191,10 @@ describe("Spec 07 Oracle 5: SPA Router, Manifest Validator & Docs Filter", () =>
       "Ed25519",
       "CROSS_ENV_PROOF_MISMATCH",
     ]) {
-      expect(filterDocEntries(TOOL_DOC_ENTRIES, "arlog", v22Term).length).toBeGreaterThan(0);
+      expect(filterDocEntries(TOOL_DOC_ENTRIES, "arlog", v23Term).length).toBeGreaterThan(0);
     }
 
-    // Removed v1.3.x orchestration ceremony terms must not appear in v2.2.0 docs
+    // Removed v1.3.x orchestration ceremony terms must not appear in v2.3.2 docs
     for (const removed of [
       "master_autonomous",
       "arlog mode",

@@ -183,7 +183,7 @@ pub async fn rss_handler(State(hub): State<Arc<ControlHub>>) -> Response {
     )
 }
 
-/// `GET /assets/editorial-v6.css`
+/// `GET /assets/editorial-v7.css`
 pub async fn editorial_css_handler() -> Response {
     let mut resp = (StatusCode::OK, EDITORIAL_CSS).into_response();
     let headers = resp.headers_mut();
@@ -199,7 +199,7 @@ pub async fn editorial_css_handler() -> Response {
     resp
 }
 
-/// `GET /assets/editorial-v3.js`
+/// `GET /assets/editorial-v4.js`
 pub async fn editorial_js_handler() -> Response {
     let mut resp = (StatusCode::OK, EDITORIAL_JS).into_response();
     let headers = resp.headers_mut();
@@ -265,30 +265,23 @@ fn load_arlog_variations_from_embedded_manifest() -> Vec<DownloadVariation> {
         return default_arlog_variations();
     };
 
-    let mut out = Vec::new();
+    // Always lead with the official GitHub Releases & Cargo v2.3.2 install cards,
+    // followed by the locally hosted SHA-256-verified Global Agent Skills artifacts.
+    let mut out: Vec<DownloadVariation> = default_arlog_variations()
+        .into_iter()
+        .filter(|v| !v.url.starts_with("/downloads/"))
+        .collect();
+
     for art in manifest.artifacts {
         let size_label = format_human_bytes(art.size_bytes);
         let variation = match art.kind.as_str() {
-            "full_bundle" => DownloadVariation {
-                id: art.id,
-                platform_key: "linux-x64".to_owned(),
-                os_label: "Linux x86_64 (incl. WSL)".to_owned(),
-                badge: "FULL BUNDLE · STATIC-PIE LINUX X86_64".to_owned(),
-                title: "Download for Linux x86_64".to_owned(),
-                subtitle: "Includes arlog static-PIE Linux x86_64 binary (with built-in arlog-ops skill) + 5 Workflow Agent Skills + local installer.".to_owned(),
-                filename: art.filename,
-                url: art.url,
-                size_label,
-                sha256: art.sha256,
-                is_primary_default: true,
-            },
             "skills_only" => DownloadVariation {
                 id: art.id,
                 platform_key: "portable".to_owned(),
-                os_label: "macOS / Windows / Linux ARM64".to_owned(),
-                badge: "PORTABLE SKILLS · ANY OS".to_owned(),
-                title: "Download Workflow Skills (Portable)".to_owned(),
-                subtitle: "5 Global Workflow Skills (req-analyzer, jit-spec, spec-implement, redteam-review, session-handoff). Install arlog-ops directly from arlog via 'arlog skill install'. Native macOS/Windows arlog binaries coming soon — build from source or run via WSL.".to_owned(),
+                os_label: "Any OS (Linux / macOS / WSL)".to_owned(),
+                badge: "AGENT SKILLS · 6 SKILLS".to_owned(),
+                title: "Download Global Agent Skills v2.3.2".to_owned(),
+                subtitle: "All 6 skills: 5 Sequential Phases (req-analyzer, jit-spec, spec-implement, redteam-review, session-handoff) + 1 Cross-Cutting arlog-ops v2.3 (SKILL.md + references/cli.md).".to_owned(),
                 filename: art.filename,
                 url: art.url,
                 size_label,
@@ -298,10 +291,10 @@ fn load_arlog_variations_from_embedded_manifest() -> Vec<DownloadVariation> {
             _ => DownloadVariation {
                 id: art.id,
                 platform_key: "installer".to_owned(),
-                os_label: "POSIX Shell (Linux / macOS / WSL)".to_owned(),
-                badge: "VERIFIED CLI INSTALLER".to_owned(),
+                os_label: "Bash (Linux / macOS / WSL)".to_owned(),
+                badge: "HTTPS SKILLS INSTALLER".to_owned(),
                 title: "Download install.sh".to_owned(),
-                subtitle: "Auto-detects OS/arch, verifies SHA256SUMS before unpacking, installs workflow skills into ~/.gemini/config/skills, and runs 'arlog skill install' in full mode.".to_owned(),
+                subtitle: "Hardened Bash installer for Global Agent Skills v2.3.2: enforces --proto '=https' by default, checks flag values fail-closed, verifies SHA256SUMS, and supports custom --skills-dir.".to_owned(),
                 filename: art.filename,
                 url: art.url,
                 size_label,

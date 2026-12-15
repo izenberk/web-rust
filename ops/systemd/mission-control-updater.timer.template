@@ -1,0 +1,19 @@
+# Systemd timer driving Pull-Only VPS auto-deploy every 3 minutes with jitter (Spec 19).
+# Install alongside mission-control-updater.service into:
+#   /etc/systemd/system/mission-control-updater.timer
+# Enable with:
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now mission-control-updater.timer
+
+[Unit]
+Description=Poll GitHub Releases for Mission Control updates every 3 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=3min
+RandomizedDelaySec=30s
+Persistent=true
+Unit=mission-control-updater.service
+
+[Install]
+WantedBy=timers.target
