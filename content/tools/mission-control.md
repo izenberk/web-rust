@@ -1,10 +1,10 @@
 ---
 slug: mission-control
-category: mcp
+category: platform
 name: Systems Mission Control & Lab Architecture
-tagline: Dual-runtime Rust web server powering both this editorial platform and the isolated /lab benchmark arena.
-version: 0.2.0
-summary: Architecture, runtime isolation boundaries, WebSocket protocol limits, and pull-only static binary deployment specification for izenberk.com.
+tagline: Dual-runtime Rust 2024 web server powering this editorial platform, the isolated /lab benchmark arena, and automated Pull-Only CI/CD.
+version: 1.0.1
+summary: Architecture, dual-runtime isolation boundaries, WebSocket protocol limits, embedded Global Agent Skills distribution, and Zero-SSH Pull-Only CI/CD specification for izenberk.com.
 install_snippet: ./scripts/quality-gates.sh
 sort_order: 30
 ---
@@ -13,7 +13,7 @@ sort_order: 30
 
 `izenberk.com` runs as a single static `x86_64-unknown-linux-musl` binary containing two isolated Tokio runtimes:
 
-- **`rt-control`:** Serves SSR HTML from a lock-free `ArcSwap` snapshot, embedded static assets and `/downloads/*` bundles, `/health`/`/healthz`, and the `/ws` `10 Hz` telemetry hub (used exclusively on `/lab`).
+- **`rt-control`:** Serves SSR HTML from a lock-free `ArcSwap` snapshot, compile-time embedded `SKILL.md` previews, `/downloads/*` Global Agent Skills bundles (`~24 KiB` total; `arlog` binaries install directly from GitHub Releases), `/health`/`/healthz`, and the `/ws` `10 Hz` telemetry hub (isolated exclusively to `/lab`).
 - **`rt-workload`:** Executes CPU-intensive contention and serialization benchmarks (`lab-loadtest`) inside a pre-allocated fixed memory arena, capped at `1` active global job and `5 s` hard execution timeout.
 
 ## Fail-Closed Production Guardrails
@@ -23,7 +23,19 @@ sort_order: 30
 | **WebSocket Ingress (`/ws`)** | `200` global viewers, `5`/IP, `16 KiB` max frame | Per-IP connection map + frame guard + `10 s` slow-viewer cutoff |
 | **Load Arena Queue** | `1` active job, bounded FIFO queue, `1 job / 5 s` per IP | Fair multiplayer scheduler + cooperative cancellation token |
 | **Article Studio (`/admin/*`)** | `500` articles max, `256 KiB` Markdown cap, `300 KiB` form cap | Cloudflare Access + constant-time app token + HMAC CSRF (`404` when unconfigured) |
-| **Systemd Cgroup Sandbox** | `MemoryHigh=512M`, `MemoryMax=1G`, `CPUQuota=180%`, `TasksMax=64` | `ProtectSystem=strict`, `NoNewPrivileges=true`, `ReadWritePaths=/opt/mission-control` |
+| **Systemd App Sandbox** | `MemoryHigh=512M`, `MemoryMax=1G`, `CPUQuota=180%`, `TasksMax=64` | `ProtectSystem=strict`, `NoNewPrivileges=true`, `ReadWritePaths=/opt/mission-control` |
+| **Systemd Pull Updater** | `MemoryMax=256M`, `CPUQuota=50%`, `TasksMax=32`, `TimeoutStartSec=180` | `ProtectSystem=strict`, `ProtectHome=true`, `PrivateTmp=true`, non-blocking `flock` |
+
+## Automated Pull-Only CI/CD Pipeline (Zero SSH)
+
+Production releases ship without storing any SSH keys or inbound deploy credentials in CI:
+
+- **Continuous Integration (`.github/workflows/ci.yml`):** Strictly read-only (`contents: read`) on every `push` and `pull_request` to `main`, executing `package-arlog-bundle.sh --verify`, `web-ui` checks/build, Rust `fmt`/`clippy -D warnings`/`test --locked`, and `ops/scripts/test-deploy-pull.sh`.
+- **Static Release Publishing (`.github/workflows/release.yml`):** Triggered by semver tags (`v*`) or manual `workflow_dispatch`, splits read-only `build` from `publish` (`contents: write`), smoke-tests the compiled `x86_64-unknown-linux-musl` binary from `/tmp`, and publishes binary + `.sha256` to GitHub Releases.
+- **Unattended VPS Auto-Pull (`mission-control-updater.timer`):** Polls GitHub Releases outbound-only over HTTPS every `3 min` (`+30 s` jitter) via `ops/scripts/deploy-pull.sh`:
+  - **Idempotent SHA-256 Skip:** Compares remote `.sha256` (`<= 256 B`) against live `/opt/mission-control/app` before downloading the binary — zero download and zero restart when already up to date.
+  - **Concurrency Guard (`flock`):** Non-blocking lock (`/opt/mission-control/deploy.lock`) prevents overlapping timer or manual runs.
+  - **Automatic Rollback & Quarantine (`AUTO_ROLLBACK=1`):** If restart or `/health` fails after swap, automatically restores `app.prev`, restarts `mission-control`, and quarantines the broken digest in `.failed-release.sha256` to prevent crash-loops until a newer fixed release ships.
 
 ## Launch the Interactive Lab
 

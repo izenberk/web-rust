@@ -622,20 +622,33 @@ arlog skill install --gemini --force   # or --claude | --codex | --project`,
     id: "mc-deploy-quality-gates",
     section: "mission_control",
     code: "OPS_03",
-    title: "Pull-Only VPS Deploy & Quality Gate Runbook",
-    badge: "ZERO SSH IN CI",
+    title: "Automated Pull-Only VPS CI/CD & Quality Gate Runbook",
+    badge: "ZERO SSH · AUTO-ROLLBACK",
     summary:
-      "GitHub Actions verifies the Global Agent Skills bundle, builds web-ui + static x86_64-unknown-linux-musl binary, runs smoke tests on /, /arlog, /docs, /downloads/manifest.json, and publishes to GitHub Releases. The VPS pulls outbound-only via deploy-pull.sh.",
-    tags: ["deploy-pull.sh", "quality-gates.sh", "musl", "SHA-256", "Cloudflare Tunnel"],
-    snippetTitle: "Local Verification & VPS Pull-Deploy Commands",
-    snippet: `# Run full repository quality gates (bundle verify + TS + Rust + deploy tests)
+      "Read-only ci.yml gates every push/PR to main; release.yml builds and smoke-tests the static x86_64-unknown-linux-musl binary on v* tags or workflow_dispatch. On the VPS, mission-control-updater.timer polls every 3 min via deploy-pull.sh with flock, idempotent SHA-256 skip, AUTO_ROLLBACK=1, and failed-SHA quarantine.",
+    tags: [
+      "ci.yml",
+      "release.yml",
+      "workflow_dispatch",
+      "deploy-pull.sh",
+      "systemd timer",
+      "AUTO_ROLLBACK",
+      "flock",
+      "quality-gates.sh",
+      "musl",
+      "SHA-256",
+      "Cloudflare Tunnel",
+    ],
+    snippetTitle: "Local Verification & Automated VPS Pull-Deploy Commands",
+    snippet: `# Run full repository quality gates (bundle verify + TS + Rust + CI/CD deploy tests)
 ./scripts/quality-gates.sh
 
 # Refresh packaged Global Agent Skills v2.3.2 bundle & synced SSR previews
 bash scripts/package-arlog-bundle.sh --build
 
-# Pull and atomically swap latest verified release on VPS (with rollback backup)
-/opt/mission-control/deploy-pull.sh latest`,
+# Inspect automated Pull-Only systemd timer & logs on VPS
+systemctl list-timers mission-control-updater.timer
+journalctl -u mission-control-updater.service -n 40 --no-pager`,
   },
 ];
 
