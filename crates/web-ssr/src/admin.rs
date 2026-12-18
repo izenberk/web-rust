@@ -1,16 +1,19 @@
 //! Owner-authenticated Content Studio SSR views (`/admin/login`, `/admin`, editors).
 
-use content_store::{AboutRecord, ArticleRecord, SiteCache};
+use content_store::{AboutRecord, ArticleLang, ArticleRecord, SiteCache};
 
 use crate::STUDIO_JS_PATH;
 use crate::layout::{NavSection, PageMeta, render_brand_mark, render_document};
 
-/// Whether the admin article editor is creating a new article, editing an existing slug,
+/// Whether the admin article editor is creating a new article, editing an existing `(slug, lang)`,
 /// or editing the unique singleton About Me page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AdminEditorMode {
     Create,
-    Edit { existing_slug: String },
+    Edit {
+        existing_slug: String,
+        existing_lang: ArticleLang,
+    },
     About,
 }
 
@@ -18,6 +21,7 @@ pub enum AdminEditorMode {
 #[derive(Debug, Clone, Default)]
 pub struct AdminEditorForm {
     pub slug: String,
+    pub lang: ArticleLang,
     pub title: String,
     pub summary: String,
     pub tags_csv: String,
@@ -32,6 +36,7 @@ impl AdminEditorForm {
     pub fn from_article(article: &ArticleRecord) -> Self {
         Self {
             slug: article.slug.clone(),
+            lang: article.lang,
             title: article.title.clone(),
             summary: article.summary.clone(),
             tags_csv: article.tags.join(", "),
@@ -46,6 +51,7 @@ impl AdminEditorForm {
     pub fn from_about(about: &AboutRecord) -> Self {
         Self {
             slug: "about".to_owned(),
+            lang: ArticleLang::En,
             title: about.title.clone(),
             summary: about.summary.clone(),
             tags_csv: String::new(),
@@ -68,6 +74,8 @@ pub fn render_admin_login(error: Option<&str>, origin: &str) -> String {
         active_nav: NavSection::Admin,
         json_ld: None,
         noindex: true,
+        lang: "en",
+        alternates: Vec::new(),
     };
 
     render_document(&meta, |h| {
@@ -115,6 +123,8 @@ pub fn render_admin_dashboard(
         active_nav: NavSection::Admin,
         json_ld: None,
         noindex: true,
+        lang: "en",
+        alternates: Vec::new(),
     };
 
     render_document(&meta, |h| {
@@ -184,9 +194,16 @@ pub fn render_admin_dashboard(
 
         h.raw("<div class=\"admin-list\">\n");
         for article in &cache.all_articles {
-            let edit_href = format!("/admin/articles/{}/edit", article.slug);
-            let view_href = format!("/articles/{}", article.slug);
-            let del_action = format!("/admin/articles/{}/delete", article.slug);
+            let lang_code = article.lang.code();
+            let edit_href = format!("/admin/articles/{}/edit?lang={lang_code}", article.slug);
+            let (has_pub_en, _) = cache.published_langs_for_slug(&article.slug);
+            let view_href = if article.lang == ArticleLang::Th && !has_pub_en {
+                format!("/articles/{}", article.slug)
+            } else {
+                article.lang.url_for_slug(&article.slug)
+            };
+            let del_action = format!("/admin/articles/{}/delete?lang={lang_code}", article.slug);
+            let (has_en, has_th) = cache.all_langs_for_slug(&article.slug);
 
             h.raw("  <article class=\"admin-row\">\n");
             h.raw("    <div class=\"admin-row-main\">\n");
@@ -196,8 +213,11 @@ pub fn render_admin_dashboard(
             } else {
                 h.raw("        <span class=\"status-pill status-draft\">DRAFT</span>\n");
             }
-            h.raw("        <span>/");
-            h.text(&article.slug);
+            h.raw("        <span class=\"lang-badge\">");
+            h.text(article.lang.badge_label());
+            h.raw("</span>\n");
+            h.raw("        <span>");
+            h.text(&view_href);
             h.raw("</span>\n");
             h.raw("        <span>· updated ");
             h.text(article.updated_at.get(..10).unwrap_or(&article.updated_at));
@@ -212,13 +232,24 @@ pub fn render_admin_dashboard(
             h.raw("    </div>\n");
 
             h.raw("    <div class=\"admin-row-actions\">\n");
-            let edit_label = format!("Edit {}", article.title);
+            let edit_label = format!("Edit {} ({})", article.title, article.lang.badge_label());
             h.raw("      <a class=\"btn btn-secondary btn-sm\"");
             h.attr("href", &edit_href);
             h.attr("aria-label", &edit_label);
             h.raw(">Edit</a>\n");
+            if article.lang == ArticleLang::En && !has_th {
+                let add_th_href = format!("/admin/articles/new?slug={}&lang=th", article.slug);
+                h.raw("      <a class=\"btn btn-ghost btn-sm\"");
+                h.attr("href", &add_th_href);
+                h.raw(">+ Add ไทย</a>\n");
+            } else if article.lang == ArticleLang::Th && !has_en {
+                let add_en_href = format!("/admin/articles/new?slug={}&lang=en", article.slug);
+                h.raw("      <a class=\"btn btn-ghost btn-sm\"");
+                h.attr("href", &add_en_href);
+                h.raw(">+ Add EN</a>\n");
+            }
             if article.published {
-                let view_label = format!("View {}", article.title);
+                let view_label = format!("View {} ({})", article.title, article.lang.badge_label());
                 h.raw("      <a class=\"btn btn-ghost btn-sm\"");
                 h.attr("href", &view_href);
                 h.attr("aria-label", &view_label);
@@ -226,12 +257,13 @@ pub fn render_admin_dashboard(
             }
             h.raw("      <form method=\"post\"");
             h.attr("action", &del_action);
-            h.attr("data-confirm-delete", &article.slug);
+            let del_key = format!("{} ({})", article.slug, article.lang.badge_label());
+            h.attr("data-confirm-delete", &del_key);
             h.raw(">\n");
             h.raw("        <input type=\"hidden\" name=\"csrf_token\"");
             h.attr("value", csrf_token);
             h.raw(">\n");
-            let del_label = format!("Delete {}", article.title);
+            let del_label = format!("Delete {} ({})", article.title, article.lang.badge_label());
             h.raw("        <button class=\"btn btn-danger btn-sm\" type=\"submit\"");
             h.attr("aria-label", &del_label);
             h.raw(">Delete</button>\n");
@@ -270,9 +302,15 @@ pub fn render_admin_editor(
             true,
             false,
         ),
-        AdminEditorMode::Edit { existing_slug } => (
+        AdminEditorMode::Edit {
+            existing_slug,
+            existing_lang,
+        } => (
             "Edit Article",
-            format!("/admin/articles/{existing_slug}"),
+            format!(
+                "/admin/articles/{existing_slug}?lang={}",
+                existing_lang.code()
+            ),
             "Save Changes",
             false,
             false,
@@ -296,6 +334,8 @@ pub fn render_admin_editor(
         active_nav: NavSection::Admin,
         json_ld: None,
         noindex: true,
+        lang: "en",
+        alternates: Vec::new(),
     };
 
     render_document(&meta, |h| {
@@ -397,13 +437,30 @@ pub fn render_admin_editor(
                 h.raw(" open");
             }
             h.raw(">\n");
-            h.raw("          <summary class=\"studio-props-summary mono\">Page Properties (Slug, Tags, Lab Preset)</summary>\n");
+            h.raw("          <summary class=\"studio-props-summary mono\">Page Properties (Slug, Language, Tags, Lab Preset)</summary>\n");
             h.raw("          <div class=\"studio-props-grid\">\n");
             h.raw("            <label class=\"prop-row\">\n");
             h.raw("              <span class=\"prop-key mono\">slug</span>\n");
             h.raw("              <input class=\"prop-val mono\" id=\"editor-slug\" type=\"text\" name=\"slug\" maxlength=\"80\" required placeholder=\"my-rust-article\"");
             h.attr("value", &form.slug);
             h.raw(">\n");
+            h.raw("            </label>\n");
+            h.raw("            <label class=\"prop-row\">\n");
+            h.raw("              <span class=\"prop-key mono\">lang</span>\n");
+            h.raw(
+                "              <select class=\"prop-val mono\" id=\"editor-lang\" name=\"lang\">\n",
+            );
+            h.raw("                <option value=\"en\"");
+            if form.lang == ArticleLang::En {
+                h.raw(" selected");
+            }
+            h.raw(">English (EN)</option>\n");
+            h.raw("                <option value=\"th\"");
+            if form.lang == ArticleLang::Th {
+                h.raw(" selected");
+            }
+            h.raw(">Thai (ไทย)</option>\n");
+            h.raw("              </select>\n");
             h.raw("            </label>\n");
             h.raw("            <label class=\"prop-row\">\n");
             h.raw("              <span class=\"prop-key mono\">tags</span>\n");

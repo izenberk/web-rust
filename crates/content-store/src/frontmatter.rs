@@ -116,6 +116,9 @@ pub fn serialize_article_markdown(
     out.push_str("slug: ");
     out.push_str(&input.slug);
     out.push('\n');
+    out.push_str("lang: ");
+    out.push_str(input.lang.code());
+    out.push('\n');
     out.push_str("title: ");
     out.push_str(&input.title);
     out.push('\n');

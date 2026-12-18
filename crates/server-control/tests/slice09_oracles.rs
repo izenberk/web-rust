@@ -170,11 +170,12 @@ fn oracle_5_and_6_editorial_isolation_seo_and_lab_baseline() {
                 "/rss.xml",
                 "/articles/arlog-v2-1-zero-knowledge-e2ee-ledger-sync",
             ),
-            ("/assets/editorial-v7.css", "@view-transition"),
-            ("/assets/editorial-v7.css", "#c5a880"),
-            ("/assets/editorial-v7.css", "#121926"),
-            ("/assets/editorial-v7.css", "max-width: 860px"),
-            ("/assets/editorial-v7.css", ".skill-preview-card"),
+            ("/assets/editorial-v8.css", "@view-transition"),
+            ("/assets/editorial-v8.css", "#c5a880"),
+            ("/assets/editorial-v8.css", "#121926"),
+            ("/assets/editorial-v8.css", "max-width: 860px"),
+            ("/assets/editorial-v8.css", ".skill-preview-card"),
+            ("/assets/editorial-v8.css", ".lang-switch"),
             ("/assets/editorial-v4.js", "enhanceProseCodeBlocks"),
             ("/assets/editorial-v4.js", "data-copy-target"),
             ("/assets/studio-v2.js", "parseMarkdownToBlocks"),
@@ -546,6 +547,248 @@ fn oracle_8_admin_fail_closed_auth_csrf_and_live_article_crud() {
         assert!(!body_articles_get.contains("Updated About Korn"));
 
         srv_b.shutdown().await;
+    });
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn spec23_bilingual_public_routing_and_admin_lifecycle_oracle() {
+    let dir = unique_data_dir("spec23-bilingual");
+    let token = "super-secret-bilingual-token-2026";
+    let auth =
+        AdminAuthConfig::new(Some(token), Some("owner@izenberk.com")).expect("valid admin auth");
+    let csrf = auth.csrf_token();
+
+    let cfg = ServerConfig {
+        content_data_dir: dir.clone(),
+        admin_auth: Some(auth),
+        ..ServerConfig::default()
+    };
+    let (rt, srv) = spawn_with_config(cfg);
+    let addr = srv.local_addr;
+
+    rt.control.block_on(async move {
+        // 1. Public bilingual Lab Guide routes & canonical redirect
+        let (st_en, _, body_en) = raw_http(
+            addr,
+            "GET /articles/lab-04-raft-chaos HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_en, 200);
+        assert!(body_en.contains("<html lang=\"en\">"));
+        assert!(body_en.contains("href=\"/articles/lab-04-raft-chaos/th\""));
+
+        let (st_th, _, body_th) = raw_http(
+            addr,
+            "GET /articles/lab-04-raft-chaos/th HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_th, 200);
+        assert!(body_th.contains("<html lang=\"th\">"));
+        assert!(body_th.contains("href=\"/articles/lab-04-raft-chaos\""));
+
+        let (st_en_redir, head_en_redir, _) = raw_http(
+            addr,
+            "GET /articles/lab-04-raft-chaos/en HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_en_redir, 308);
+        assert_eq!(
+            header_val(&head_en_redir, "location"),
+            Some("/articles/lab-04-raft-chaos")
+        );
+
+        let (st_missing_th, _, _) = raw_http(
+            addr,
+            "GET /articles/dual-runtime-tail-latency/th HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_missing_th, 404);
+
+        let (st_bad_lang, _, _) = raw_http(
+            addr,
+            "GET /articles/lab-04-raft-chaos/fr HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_bad_lang, 404);
+
+        // Uppercase / whitespace lang path segments rejected cleanly (404)
+        let (st_upper_lang, _, _) = raw_http(
+            addr,
+            "GET /articles/lab-04-raft-chaos/TH HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_upper_lang, 404);
+
+        // Untrimmed/CRLF slug on admin delete rejected with 400 without deleting article
+        let body_crlf_del = format!("csrf_token={csrf}");
+        let req_crlf_del = format!(
+            "POST /admin/articles/lab-04-raft-chaos%0D%0A/delete?lang=th HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body_crlf_del.len(),
+            body_crlf_del
+        );
+        let (st_crlf_del, _, _) = raw_http(addr, &req_crlf_del).await;
+        assert_eq!(st_crlf_del, 400);
+        let (st_still_there, _, _) = raw_http(
+            addr,
+            "GET /articles/lab-04-raft-chaos/th HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_still_there, 200, "CRLF delete must not delete article");
+
+        // 2. Language filter & graceful unknown query fallback on /articles
+        let (st_idx_th, _, body_idx_th) = raw_http(
+            addr,
+            "GET /articles?lang=th HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_idx_th, 200);
+        assert!(body_idx_th.contains("/articles/lab-04-raft-chaos/th"));
+
+        let (st_idx_bad, _, body_idx_bad) = raw_http(
+            addr,
+            "GET /articles?lang=evil HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_idx_bad, 200);
+        assert!(body_idx_bad.contains("EN · ไทย"));
+
+        // 3. Home & /lab UI sync
+        let (st_home, _, body_home) = raw_http(
+            addr,
+            "GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_home, 200);
+        assert!(body_home.contains("04 Raft Chaos"));
+
+        let (st_lab, _, body_lab) = raw_http(
+            addr,
+            "GET /lab HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_lab, 200);
+        assert!(body_lab.contains("/articles/lab-04-raft-chaos/th"));
+
+        // 4. Owner Admin bilingual create -> edit TH -> reject bad lang -> delete TH leaving EN intact
+        let body_en_create = format!(
+            "csrf_token={csrf}&slug=bilingual-note&lang=en&title=English+Note&summary=EN+summary&tags=rust&published=true&raw_markdown=EN+body"
+        );
+        let req_en_create = format!(
+            "POST /admin/articles HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body_en_create.len(),
+            body_en_create
+        );
+        let (st_en_c, _, _) = raw_http(addr, &req_en_create).await;
+        assert_eq!(st_en_c, 303);
+
+        let body_th_create = format!(
+            "csrf_token={csrf}&slug=bilingual-note&lang=th&title=Thai+Note+V1&summary=TH+summary&tags=rust&published=true&raw_markdown=TH+body"
+        );
+        let req_th_create = format!(
+            "POST /admin/articles HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body_th_create.len(),
+            body_th_create
+        );
+        let (st_th_c, _, _) = raw_http(addr, &req_th_create).await;
+        assert_eq!(st_th_c, 303);
+
+        // Reject invalid lang on POST with 400
+        let body_bad_c = format!(
+            "csrf_token={csrf}&slug=bad-lang-note&lang=zz&title=Bad&summary=Bad&raw_markdown=Bad"
+        );
+        let req_bad_c = format!(
+            "POST /admin/articles HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body_bad_c.len(),
+            body_bad_c
+        );
+        let (st_bad_c, _, _) = raw_http(addr, &req_bad_c).await;
+        assert_eq!(st_bad_c, 400);
+
+        // Update TH translation only
+        let body_th_upd = format!(
+            "csrf_token={csrf}&slug=bilingual-note&lang=th&title=Thai+Note+V2&summary=TH+summary+2&tags=rust&published=true&raw_markdown=TH+body+updated"
+        );
+        let req_th_upd = format!(
+            "POST /admin/articles/bilingual-note?lang=th HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body_th_upd.len(),
+            body_th_upd
+        );
+        let (st_th_u, _, _) = raw_http(addr, &req_th_upd).await;
+        assert_eq!(st_th_u, 303);
+
+        let (st_note_en, _, body_note_en) = raw_http(
+            addr,
+            "GET /articles/bilingual-note HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_note_en, 200);
+        assert!(body_note_en.contains("English Note"));
+
+        let (st_note_th, _, body_note_th) = raw_http(
+            addr,
+            "GET /articles/bilingual-note/th HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_note_th, 200);
+        assert!(body_note_th.contains("Thai Note V2"));
+
+        // Delete TH only -> EN remains 200, TH returns 404
+        let body_del_th = format!("csrf_token={csrf}");
+        let req_del_th = format!(
+            "POST /admin/articles/bilingual-note/delete?lang=th HTTP/1.1\r\nHost: localhost\r\n\
+             Authorization: Bearer {token}\r\n\
+             Cf-Access-Authenticated-User-Email: owner@izenberk.com\r\n\
+             Cf-Access-Jwt-Assertion: dummy.jwt.sig\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+            body_del_th.len(),
+            body_del_th
+        );
+        let (st_del_th, _, _) = raw_http(addr, &req_del_th).await;
+        assert_eq!(st_del_th, 303);
+
+        let (st_after_en, _, _) = raw_http(
+            addr,
+            "GET /articles/bilingual-note HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_after_en, 200);
+
+        let (st_after_th, _, _) = raw_http(
+            addr,
+            "GET /articles/bilingual-note/th HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert_eq!(st_after_th, 404);
+
+        srv.shutdown().await;
     });
 
     let _ = fs::remove_dir_all(&dir);

@@ -25,12 +25,21 @@ pub struct PageMeta<'a> {
     pub active_nav: NavSection,
     pub json_ld: Option<String>,
     pub noindex: bool,
+    pub lang: &'a str,
+    pub alternates: Vec<(&'static str, String)>,
 }
 
 /// Renders a complete HTML5 editorial document with strict CSP external assets and zero telemetry HUD.
 pub fn render_document(meta: &PageMeta<'_>, render_main: impl FnOnce(&mut HtmlBuf)) -> String {
     let mut h = HtmlBuf::with_capacity(12_288);
-    h.raw("<!doctype html>\n<html lang=\"en\">\n<head>\n");
+    let doc_lang = if meta.lang.is_empty() {
+        "en"
+    } else {
+        meta.lang
+    };
+    h.raw("<!doctype html>\n<html");
+    h.attr("lang", doc_lang);
+    h.raw(">\n<head>\n");
     h.raw("  <meta charset=\"UTF-8\">\n");
     h.raw("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0, viewport-fit=cover\">\n");
     h.raw("  <meta name=\"color-scheme\" content=\"dark\">\n");
@@ -55,6 +64,12 @@ pub fn render_document(meta: &PageMeta<'_>, render_main: impl FnOnce(&mut HtmlBu
     h.raw("  <link rel=\"canonical\"");
     h.attr("href", meta.canonical_url);
     h.raw(">\n");
+    for (hreflang, href) in &meta.alternates {
+        h.raw("  <link rel=\"alternate\"");
+        h.attr("hreflang", hreflang);
+        h.attr("href", href);
+        h.raw(">\n");
+    }
     h.raw("  <link rel=\"alternate\" type=\"application/rss+xml\" title=\"izenberk.com Articles RSS\" href=\"/rss.xml\">\n");
 
     // OpenGraph & Twitter Cards

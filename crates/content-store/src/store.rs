@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -21,24 +21,78 @@ use crate::model::{
     validate_title,
 };
 use crate::{
-    AboutDraftInput, AboutRecord, ArticleDraftInput, ArticleRecord, ContentError,
-    MAX_ARTICLE_FILE_BYTES, MAX_ARTICLE_MARKDOWN_BYTES, MAX_ARTICLES, SiteCache, ToolRecord,
+    AboutDraftInput, AboutRecord, ArticleDraftInput, ArticleLang, ArticleRecord, ContentError,
+    MAX_ARTICLE_FILE_BYTES, MAX_ARTICLE_MARKDOWN_BYTES, MAX_ARTICLES, MAX_SEEDED_MANIFEST_BYTES,
+    SiteCache, ToolRecord,
 };
 
 const ABOUT_DISK_FILENAME: &str = "_about.md";
+const SEEDED_MANIFEST_FILENAME: &str = ".seeded-manifest";
 
-const SEED_ARTICLES: &[(&str, &str)] = &[
+/// Inaugural articles shipped before `.seeded-manifest` existed (`<= v1.1.0`).
+/// On upgrade of an already-populated VPS directory lacking `.seeded-manifest`,
+/// these keys are marked seeded so owner deletions are never resurrected.
+const LEGACY_INAUGURAL_SEED_KEYS: &[&str] = &[
+    "arlog-v2-1-zero-knowledge-e2ee-ledger-sync:en",
+    "dual-runtime-tail-latency:en",
+    "local-first-ai-execution-ledger:en",
+];
+
+const SEED_ARTICLES: &[(&str, ArticleLang, &str)] = &[
     (
         "arlog-v2-1-zero-knowledge-e2ee-ledger-sync",
+        ArticleLang::En,
         include_str!("../../../content/articles/arlog-v2-1-zero-knowledge-e2ee-ledger-sync.md"),
     ),
     (
         "dual-runtime-tail-latency",
+        ArticleLang::En,
         include_str!("../../../content/articles/dual-runtime-tail-latency.md"),
     ),
     (
         "local-first-ai-execution-ledger",
+        ArticleLang::En,
         include_str!("../../../content/articles/local-first-ai-execution-ledger.md"),
+    ),
+    (
+        "lab-01-load-arena",
+        ArticleLang::En,
+        include_str!("../../../content/articles/lab-01-load-arena.md"),
+    ),
+    (
+        "lab-01-load-arena",
+        ArticleLang::Th,
+        include_str!("../../../content/articles/lab-01-load-arena.th.md"),
+    ),
+    (
+        "lab-02-sympathy-lab",
+        ArticleLang::En,
+        include_str!("../../../content/articles/lab-02-sympathy-lab.md"),
+    ),
+    (
+        "lab-02-sympathy-lab",
+        ArticleLang::Th,
+        include_str!("../../../content/articles/lab-02-sympathy-lab.th.md"),
+    ),
+    (
+        "lab-03-binary-wal",
+        ArticleLang::En,
+        include_str!("../../../content/articles/lab-03-binary-wal.md"),
+    ),
+    (
+        "lab-03-binary-wal",
+        ArticleLang::Th,
+        include_str!("../../../content/articles/lab-03-binary-wal.th.md"),
+    ),
+    (
+        "lab-04-raft-chaos",
+        ArticleLang::En,
+        include_str!("../../../content/articles/lab-04-raft-chaos.md"),
+    ),
+    (
+        "lab-04-raft-chaos",
+        ArticleLang::Th,
+        include_str!("../../../content/articles/lab-04-raft-chaos.th.md"),
     ),
 ];
 
@@ -72,12 +126,7 @@ impl ContentStore {
             context: "failed to create article data directory",
         })?;
 
-        if !dir_has_markdown_files(&data_dir)? {
-            for (slug, raw) in SEED_ARTICLES {
-                let target = data_dir.join(format!("{slug}.md"));
-                atomic_write_file(&data_dir, &target, raw.as_bytes())?;
-            }
-        }
+        seed_missing_builtin_articles(&data_dir)?;
 
         let about = load_about_from_dir(&data_dir, fallback_about);
         let articles = load_articles_from_dir(&data_dir)?;
@@ -124,10 +173,10 @@ impl ContentStore {
         if current
             .all_articles
             .iter()
-            .any(|a| a.slug == validated.slug)
+            .any(|a| a.slug == validated.slug && a.lang == validated.lang)
         {
             return Err(ContentError::SlugAlreadyExists {
-                slug: validated.slug,
+                slug: format!("{} ({})", validated.slug, validated.lang.code()),
             });
         }
 
@@ -143,6 +192,7 @@ impl ContentStore {
 
         let record = ArticleRecord {
             slug: validated.slug.clone(),
+            lang: validated.lang,
             title: validated.title,
             summary: validated.summary,
             tags: validated.tags,
@@ -160,17 +210,31 @@ impl ContentStore {
         next_articles.push(record.clone());
         let next_cache = build_site_cache(next_articles, &self.tools, &current.about);
 
-        let target = self.data_dir.join(format!("{}.md", record.slug));
+        let target = self
+            .data_dir
+            .join(record.lang.filename_for_slug(&record.slug));
         atomic_write_file(&self.data_dir, &target, serialized.as_bytes())?;
         self.cache.store(Arc::new(next_cache));
 
         Ok(record)
     }
 
-    /// Updates an existing article atomically on disk (supporting optional slug rename) and promotes `SiteCache`.
+    /// Updates an existing article atomically on disk (defaulting `existing_lang` to `input.lang`).
     pub fn update_article(
         &self,
         existing_slug: &str,
+        input: ArticleDraftInput,
+    ) -> Result<ArticleRecord, ContentError> {
+        let existing_lang = input.lang;
+        self.update_article_lang(existing_slug, existing_lang, input)
+    }
+
+    /// Updates an existing `(existing_slug, existing_lang)` article atomically on disk
+    /// (supporting optional slug or language rename) and promotes `SiteCache`.
+    pub fn update_article_lang(
+        &self,
+        existing_slug: &str,
+        existing_lang: ArticleLang,
         input: ArticleDraftInput,
     ) -> Result<ArticleRecord, ContentError> {
         let _guard = self
@@ -185,19 +249,20 @@ impl ContentStore {
         let existing = current
             .all_articles
             .iter()
-            .find(|a| a.slug == existing_slug)
+            .find(|a| a.slug == existing_slug && a.lang == existing_lang)
             .ok_or_else(|| ContentError::ArticleNotFound {
-                slug: existing_slug.clone(),
+                slug: format!("{existing_slug} ({})", existing_lang.code()),
             })?;
 
-        if validated.slug != existing_slug
+        let identity_changed = validated.slug != existing_slug || validated.lang != existing_lang;
+        if identity_changed
             && current
                 .all_articles
                 .iter()
-                .any(|a| a.slug == validated.slug)
+                .any(|a| a.slug == validated.slug && a.lang == validated.lang)
         {
             return Err(ContentError::SlugAlreadyExists {
-                slug: validated.slug,
+                slug: format!("{} ({})", validated.slug, validated.lang.code()),
             });
         }
 
@@ -219,6 +284,7 @@ impl ContentStore {
 
         let record = ArticleRecord {
             slug: validated.slug.clone(),
+            lang: validated.lang,
             title: validated.title,
             summary: validated.summary,
             tags: validated.tags,
@@ -235,18 +301,30 @@ impl ContentStore {
         let mut next_articles: Vec<ArticleRecord> = current
             .all_articles
             .iter()
-            .filter(|a| a.slug != existing_slug)
+            .filter(|a| !(a.slug == existing_slug && a.lang == existing_lang))
             .cloned()
             .collect();
         next_articles.push(record.clone());
         let next_cache = build_site_cache(next_articles, &self.tools, &current.about);
 
-        let new_target = self.data_dir.join(format!("{}.md", record.slug));
+        let new_target = self
+            .data_dir
+            .join(record.lang.filename_for_slug(&record.slug));
         atomic_write_file(&self.data_dir, &new_target, serialized.as_bytes())?;
 
-        if record.slug != existing_slug {
-            let old_target = self.data_dir.join(format!("{existing_slug}.md"));
-            let _ = fs::remove_file(old_target);
+        if identity_changed {
+            let old_target = self
+                .data_dir
+                .join(existing_lang.filename_for_slug(&existing_slug));
+            if let Err(err) = fs::remove_file(&old_target)
+                && err.kind() != ErrorKind::NotFound
+            {
+                tracing::error!(
+                    path = %old_target.display(),
+                    error = %err,
+                    "failed to remove old article file after rename"
+                );
+            }
             sync_dir(&self.data_dir);
         }
 
@@ -254,8 +332,13 @@ impl ContentStore {
         Ok(record)
     }
 
-    /// Deletes an article from disk and atomically updates `SiteCache`.
+    /// Deletes the English (`En`) version of an article from disk and atomically updates `SiteCache`.
     pub fn delete_article(&self, slug: &str) -> Result<(), ContentError> {
+        self.delete_article_lang(slug, ArticleLang::En)
+    }
+
+    /// Deletes a specific `(slug, lang)` article file from disk and atomically updates `SiteCache`.
+    pub fn delete_article_lang(&self, slug: &str, lang: ArticleLang) -> Result<(), ContentError> {
         let _guard = self
             .writer_lock
             .lock()
@@ -263,19 +346,25 @@ impl ContentStore {
 
         let slug = validate_slug(slug)?;
         let current = self.cache.load();
-        if !current.all_articles.iter().any(|a| a.slug == slug) {
-            return Err(ContentError::ArticleNotFound { slug });
+        if !current
+            .all_articles
+            .iter()
+            .any(|a| a.slug == slug && a.lang == lang)
+        {
+            return Err(ContentError::ArticleNotFound {
+                slug: format!("{slug} ({})", lang.code()),
+            });
         }
 
         let next_articles: Vec<ArticleRecord> = current
             .all_articles
             .iter()
-            .filter(|a| a.slug != slug)
+            .filter(|a| !(a.slug == slug && a.lang == lang))
             .cloned()
             .collect();
         let next_cache = build_site_cache(next_articles, &self.tools, &current.about);
 
-        let target = self.data_dir.join(format!("{slug}.md"));
+        let target = self.data_dir.join(lang.filename_for_slug(&slug));
         if target.exists() {
             fs::remove_file(&target).map_err(|_| ContentError::IoFailure {
                 context: "failed to remove article file",
@@ -353,6 +442,7 @@ fn validate_input(input: ArticleDraftInput) -> Result<ArticleDraftInput, Content
     }
     Ok(ArticleDraftInput {
         slug,
+        lang: input.lang,
         title,
         summary,
         tags,
@@ -362,24 +452,179 @@ fn validate_input(input: ArticleDraftInput) -> Result<ArticleDraftInput, Content
     })
 }
 
-fn dir_has_markdown_files(dir: &Path) -> Result<bool, ContentError> {
+enum ManifestLoad {
+    Missing,
+    Loaded(BTreeSet<String>),
+    UnreadableOrOversized,
+}
+
+fn read_regular_file_bounded(path: &Path, max_bytes: usize) -> Result<String, ContentError> {
+    let meta = fs::symlink_metadata(path).map_err(|_| ContentError::IoFailure {
+        context: "failed to lstat regular file",
+    })?;
+    if !meta.file_type().is_file() {
+        return Err(ContentError::IoFailure {
+            context: "refusing to read non-regular file or symlink",
+        });
+    }
+    let file = File::open(path).map_err(|_| ContentError::IoFailure {
+        context: "failed to open regular file",
+    })?;
+    let mut buf = Vec::with_capacity(
+        usize::try_from(meta.len())
+            .unwrap_or(max_bytes)
+            .min(max_bytes.saturating_add(1)),
+    );
+    file.take((max_bytes as u64).saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|_| ContentError::IoFailure {
+            context: "failed to read regular file",
+        })?;
+    if buf.len() > max_bytes {
+        return Err(ContentError::PayloadTooLarge {
+            actual: buf.len(),
+            max: max_bytes,
+        });
+    }
+    String::from_utf8(buf).map_err(|_| ContentError::IoFailure {
+        context: "file is not valid UTF-8",
+    })
+}
+
+fn seed_missing_builtin_articles(data_dir: &Path) -> Result<(), ContentError> {
+    let manifest_path = data_dir.join(SEEDED_MANIFEST_FILENAME);
+    let mut existing_md_count = count_visible_markdown_files(data_dir)?;
+    let mut manifest_dirty = false;
+    let mut seeded: BTreeSet<String> = match load_seeded_manifest(&manifest_path) {
+        ManifestLoad::Loaded(set) => set,
+        ManifestLoad::UnreadableOrOversized => {
+            // Fail-safe: never resurrect deleted seed articles or overwrite a damaged/non-regular manifest.
+            return Ok(());
+        }
+        ManifestLoad::Missing => {
+            if existing_md_count > 0 {
+                // Existing VPS upgrading from <= v1.1.0: preserve deletions of legacy inaugural articles
+                // while allowing newly introduced Git seed articles (e.g. Lab 01..04 EN/TH) to populate once.
+                manifest_dirty = true;
+                LEGACY_INAUGURAL_SEED_KEYS
+                    .iter()
+                    .map(|k| (*k).to_owned())
+                    .collect()
+            } else {
+                BTreeSet::new()
+            }
+        }
+    };
+
+    for (slug, lang, raw) in SEED_ARTICLES {
+        let key = format!("{slug}:{}", lang.code());
+        if seeded.contains(&key) {
+            continue;
+        }
+        let target = data_dir.join(lang.filename_for_slug(slug));
+        let target_exists = fs::symlink_metadata(&target).is_ok();
+        if !target_exists {
+            if existing_md_count >= MAX_ARTICLES {
+                tracing::warn!(
+                    max = MAX_ARTICLES,
+                    slug,
+                    lang = lang.code(),
+                    "skipping additive seed because MAX_ARTICLES cap is already reached"
+                );
+                continue;
+            }
+            atomic_write_file(data_dir, &target, raw.as_bytes())?;
+            existing_md_count = existing_md_count.saturating_add(1);
+        }
+        seeded.insert(key);
+        manifest_dirty = true;
+    }
+
+    if manifest_dirty {
+        let mut serialized = String::with_capacity(seeded.len().saturating_mul(48));
+        for key in &seeded {
+            serialized.push_str(key);
+            serialized.push('\n');
+        }
+        if serialized.len() <= MAX_SEEDED_MANIFEST_BYTES {
+            atomic_write_file(data_dir, &manifest_path, serialized.as_bytes())?;
+        } else {
+            tracing::warn!(
+                bytes = serialized.len(),
+                max = MAX_SEEDED_MANIFEST_BYTES,
+                "serialized .seeded-manifest exceeds cap; skipping manifest write"
+            );
+        }
+    }
+
+    Ok(())
+}
+
+fn load_seeded_manifest(path: &Path) -> ManifestLoad {
+    let meta = match fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(err) if err.kind() == ErrorKind::NotFound => return ManifestLoad::Missing,
+        Err(err) => {
+            tracing::warn!(
+                path = %path.display(),
+                error = %err,
+                "failed to stat .seeded-manifest; booting with existing files only"
+            );
+            return ManifestLoad::UnreadableOrOversized;
+        }
+    };
+    if !meta.file_type().is_file() {
+        tracing::warn!(
+            path = %path.display(),
+            ".seeded-manifest is not a regular file; booting with existing files only"
+        );
+        return ManifestLoad::UnreadableOrOversized;
+    }
+    let raw = match read_regular_file_bounded(path, MAX_SEEDED_MANIFEST_BYTES) {
+        Ok(s) => s,
+        Err(err) => {
+            tracing::warn!(
+                path = %path.display(),
+                error = %err,
+                "unreadable or oversized .seeded-manifest; booting with existing files only"
+            );
+            return ManifestLoad::UnreadableOrOversized;
+        }
+    };
+    let entries = raw
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .take(MAX_ARTICLES)
+        .map(str::to_owned)
+        .collect();
+    ManifestLoad::Loaded(entries)
+}
+
+fn count_visible_markdown_files(dir: &Path) -> Result<usize, ContentError> {
     let entries = fs::read_dir(dir).map_err(|_| ContentError::IoFailure {
         context: "failed to list article data directory",
     })?;
+    let mut count = 0usize;
     for entry in entries.flatten() {
         let path = entry.path();
         if is_visible_markdown_file(&path) {
-            return Ok(true);
+            count = count.saturating_add(1);
         }
     }
-    Ok(false)
+    Ok(count)
 }
 
 fn is_visible_markdown_file(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
     };
-    !name.starts_with('.') && name != ABOUT_DISK_FILENAME && name.ends_with(".md") && path.is_file()
+    if name.starts_with('.') || name == ABOUT_DISK_FILENAME || !name.ends_with(".md") {
+        return false;
+    }
+    fs::symlink_metadata(path)
+        .map(|meta| meta.file_type().is_file())
+        .unwrap_or(false)
 }
 
 fn load_articles_from_dir(dir: &Path) -> Result<Vec<ArticleRecord>, ContentError> {
@@ -406,12 +651,13 @@ fn load_articles_from_dir(dir: &Path) -> Result<Vec<ArticleRecord>, ContentError
             Ok(record) => {
                 if articles
                     .iter()
-                    .any(|a: &ArticleRecord| a.slug == record.slug)
+                    .any(|a: &ArticleRecord| a.slug == record.slug && a.lang == record.lang)
                 {
                     tracing::error!(
                         path = %path.display(),
                         slug = %record.slug,
-                        "skipping duplicate article slug on disk"
+                        lang = %record.lang,
+                        "skipping duplicate (slug, lang) article on disk"
                     );
                     continue;
                 }
@@ -430,29 +676,55 @@ fn load_articles_from_dir(dir: &Path) -> Result<Vec<ArticleRecord>, ContentError
     Ok(articles)
 }
 
-fn read_and_parse_article_file(path: &Path) -> Result<ArticleRecord, ContentError> {
-    let meta = fs::metadata(path).map_err(|_| ContentError::IoFailure {
-        context: "failed to stat article file",
-    })?;
-    if meta.len() > MAX_ARTICLE_FILE_BYTES as u64 {
-        return Err(ContentError::PayloadTooLarge {
-            actual: usize::try_from(meta.len()).unwrap_or(usize::MAX),
-            max: MAX_ARTICLE_FILE_BYTES,
-        });
+fn parse_filename_slug_lang(path: &Path) -> Result<(String, ArticleLang), ContentError> {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or(ContentError::InvalidSlug)?;
+    if let Some(stem) = name.strip_suffix(".th.md") {
+        let slug = validate_slug(stem)?;
+        Ok((slug, ArticleLang::Th))
+    } else if let Some(stem) = name.strip_suffix(".md") {
+        let slug = validate_slug(stem)?;
+        Ok((slug, ArticleLang::En))
+    } else {
+        Err(ContentError::InvalidSlug)
     }
-    let raw = fs::read_to_string(path).map_err(|_| ContentError::IoFailure {
-        context: "failed to read UTF-8 article file",
-    })?;
-    parse_article_document(&raw)
 }
 
-fn parse_article_document(raw: &str) -> Result<ArticleRecord, ContentError> {
+fn read_and_parse_article_file(path: &Path) -> Result<ArticleRecord, ContentError> {
+    let (expected_slug, expected_lang) = parse_filename_slug_lang(path)?;
+    let raw = read_regular_file_bounded(path, MAX_ARTICLE_FILE_BYTES)?;
+    let record = parse_article_document(&raw, expected_lang)?;
+    if record.slug != expected_slug {
+        return Err(ContentError::ParseFailure {
+            detail: "frontmatter slug does not match filename",
+        });
+    }
+    if record.lang != expected_lang {
+        return Err(ContentError::ParseFailure {
+            detail: "frontmatter lang does not match filename",
+        });
+    }
+    Ok(record)
+}
+
+fn parse_article_document(
+    raw: &str,
+    default_lang: ArticleLang,
+) -> Result<ArticleRecord, ContentError> {
     let split = split_frontmatter(raw)?;
     let slug = validate_slug(split.meta.get("slug").map(String::as_str).ok_or(
         ContentError::ParseFailure {
             detail: "missing slug",
         },
     )?)?;
+    let lang = match split.meta.get("lang").map(|s| s.trim()) {
+        Some(raw_lang) if !raw_lang.is_empty() => {
+            ArticleLang::parse(raw_lang).ok_or(ContentError::InvalidLang)?
+        }
+        _ => default_lang,
+    };
     let title = validate_title(split.meta.get("title").map(String::as_str).ok_or(
         ContentError::ParseFailure {
             detail: "missing title",
@@ -489,6 +761,7 @@ fn parse_article_document(raw: &str) -> Result<ArticleRecord, ContentError> {
     let compiled = compile_markdown(split.body)?;
     Ok(ArticleRecord {
         slug,
+        lang,
         title,
         summary,
         tags,
@@ -549,19 +822,19 @@ fn compile_embedded_tools() -> Result<Vec<ToolRecord>, ContentError> {
 
 fn load_about_from_dir(dir: &Path, fallback: AboutRecord) -> AboutRecord {
     let path = dir.join(ABOUT_DISK_FILENAME);
-    if !path.is_file() {
-        return fallback;
-    }
-    let Ok(meta) = fs::metadata(&path) else {
+    let Ok(meta) = fs::symlink_metadata(&path) else {
         return fallback;
     };
-    if meta.len() > MAX_ARTICLE_FILE_BYTES as u64 {
-        tracing::error!(path = %path.display(), "oversized _about.md on disk; using fallback");
+    if !meta.file_type().is_file() {
+        tracing::error!(
+            path = %path.display(),
+            "_about.md is not a regular file; using embedded fallback"
+        );
         return fallback;
     }
-    match fs::read_to_string(&path).and_then(|raw| {
-        compile_about_document(&raw).map_err(|err| std::io::Error::other(err.to_string()))
-    }) {
+    match read_regular_file_bounded(&path, MAX_ARTICLE_FILE_BYTES)
+        .and_then(|raw| compile_about_document(&raw))
+    {
         Ok(record) => record,
         Err(err) => {
             tracing::error!(
@@ -615,6 +888,7 @@ fn build_site_cache(
         b.updated_at
             .cmp(&a.updated_at)
             .then_with(|| a.slug.cmp(&b.slug))
+            .then_with(|| a.lang.cmp(&b.lang))
     });
 
     let mut published_articles: Vec<ArticleRecord> = all_articles
@@ -626,6 +900,7 @@ fn build_site_cache(
         b.published_at
             .cmp(&a.published_at)
             .then_with(|| a.slug.cmp(&b.slug))
+            .then_with(|| a.lang.cmp(&b.lang))
     });
 
     let mut tag_set = BTreeSet::new();

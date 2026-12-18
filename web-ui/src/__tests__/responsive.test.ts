@@ -181,3 +181,13 @@ describe("Spec 08/09 Oracle 5: CSS Overflow Guards & Breakpoint Cascade", () => 
     expect(MAIN_CSS).toContain("font-size: 16px;");
   });
 });
+
+describe("Tab Switching & Hidden Attribute CSS Cascade Guard", () => {
+  it("enforces [hidden] { display: none !important; } so flex/grid lab tab panels never stack visibly", () => {
+    expect(MAIN_CSS).toMatch(/\[hidden\]\s*\{\s*display:\s*none\s*!important;\s*\}/);
+    expect(INDEX_HTML).toContain('id="panel-load-arena"');
+    expect(INDEX_HTML).toContain('id="panel-sympathy-lab"');
+    expect(INDEX_HTML).toContain('id="panel-binary-wal"');
+    expect(INDEX_HTML).toContain('id="panel-raft-chaos"');
+  });
+});

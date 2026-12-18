@@ -321,7 +321,9 @@
     var text = rawTextarea.value || "";
     var trimmed = text.trim();
     var words = trimmed ? trimmed.split(/\s+/).length : 0;
-    var mins = Math.max(1, Math.ceil(words / 220));
+    var thaiMatches = text.match(/[\u0E00-\u0E7F]/g);
+    var thaiChars = thaiMatches ? thaiMatches.length : 0;
+    var mins = Math.max(1, Math.ceil(words / 220), Math.ceil(thaiChars / 1000));
     statsEl.textContent = words + " words \u00b7 " + mins + " min read";
   }
 

@@ -50,10 +50,13 @@ pub const MAX_LAB_PRESET_URL_BYTES: usize = 256;
 /// Maximum number of TOC headings extracted per document.
 pub const MAX_TOC_HEADINGS: usize = 64;
 
+/// Maximum on-disk byte size of the additive `.seeded-manifest` file (`16 KiB`).
+pub const MAX_SEEDED_MANIFEST_BYTES: usize = 16 * 1024;
+
 pub use compiler::{CompiledDocument, compile_markdown};
 pub use error::ContentError;
 pub use model::{
-    AboutDraftInput, AboutRecord, ArticleDraftInput, ArticleRecord, SanitizedHtml, SiteCache,
-    TocHeading, ToolRecord, validate_lab_preset_url, validate_slug, validate_tag,
+    AboutDraftInput, AboutRecord, ArticleDraftInput, ArticleLang, ArticleRecord, SanitizedHtml,
+    SiteCache, TocHeading, ToolRecord, validate_lab_preset_url, validate_slug, validate_tag,
 };
 pub use store::ContentStore;

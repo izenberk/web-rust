@@ -209,6 +209,10 @@ fn unique_heading_id(raw: &str, used: &mut HashMap<String, usize>) -> String {
 
 fn estimate_reading_mins(raw_markdown: &str) -> u16 {
     let words = raw_markdown.split_whitespace().count();
-    let mins = words.div_ceil(220).max(1);
+    let thai_chars = raw_markdown
+        .chars()
+        .filter(|&c| ('\u{0E00}'..='\u{0E7F}').contains(&c))
+        .count();
+    let mins = words.div_ceil(220).max(thai_chars.div_ceil(1_000)).max(1);
     u16::try_from(mins).unwrap_or(u16::MAX)
 }

@@ -1,5 +1,7 @@
 //! Domain models, `SanitizedHtml` newtype, UTC timestamp helper, and strict input validators.
 
+use std::collections::HashSet;
+use std::fmt;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::{
@@ -30,10 +32,73 @@ pub struct TocHeading {
     pub level: u8,
 }
 
+/// Closed allowlist of supported article languages (`EN` default, `TH` Thai translation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+pub enum ArticleLang {
+    #[default]
+    En,
+    Th,
+}
+
+impl ArticleLang {
+    /// Returns the lowercase ISO 639-1 language code (`"en"` or `"th"`).
+    #[must_use]
+    pub const fn code(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Th => "th",
+        }
+    }
+
+    /// Returns a compact human-readable badge label (`"EN"` or `"ไทย"`).
+    #[must_use]
+    pub const fn badge_label(self) -> &'static str {
+        match self {
+            Self::En => "EN",
+            Self::Th => "ไทย",
+        }
+    }
+
+    /// Parses a strict case-insensitive language code (`"en"` or `"th"`).
+    #[must_use]
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "en" => Some(Self::En),
+            "th" => Some(Self::Th),
+            _ => None,
+        }
+    }
+
+    /// Returns the canonical on-disk Markdown filename for `(slug, self)`.
+    #[must_use]
+    pub fn filename_for_slug(self, slug: &str) -> String {
+        match self {
+            Self::En => format!("{slug}.md"),
+            Self::Th => format!("{slug}.th.md"),
+        }
+    }
+
+    /// Returns the canonical public URL path for `(slug, self)`.
+    #[must_use]
+    pub fn url_for_slug(self, slug: &str) -> String {
+        match self {
+            Self::En => format!("/articles/{slug}"),
+            Self::Th => format!("/articles/{slug}/th"),
+        }
+    }
+}
+
+impl fmt::Display for ArticleLang {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.code())
+    }
+}
+
 /// Validated owner input for creating or updating an article via `/admin/articles`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArticleDraftInput {
     pub slug: String,
+    pub lang: ArticleLang,
     pub title: String,
     pub summary: String,
     pub tags: Vec<String>,
@@ -46,6 +111,7 @@ pub struct ArticleDraftInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ArticleRecord {
     pub slug: String,
+    pub lang: ArticleLang,
     pub title: String,
     pub summary: String,
     pub tags: Vec<String>,
@@ -111,15 +177,94 @@ pub struct SiteCache {
 
 impl SiteCache {
     /// Finds a **published** article by slug (`None` for drafts or unknown slugs).
+    ///
+    /// Prefers English (`En`) and falls back to Thai (`Th`) for Thai-only slugs.
     #[must_use]
     pub fn find_published_article(&self, slug: &str) -> Option<&ArticleRecord> {
-        self.published_articles.iter().find(|a| a.slug == slug)
+        self.find_published_article_lang(slug, ArticleLang::En)
+            .or_else(|| self.find_published_article_lang(slug, ArticleLang::Th))
     }
 
-    /// Finds any article (published or draft) by slug for `/admin/articles`.
+    /// Finds a **published** article for an exact `(slug, lang)` pair.
+    #[must_use]
+    pub fn find_published_article_lang(
+        &self,
+        slug: &str,
+        lang: ArticleLang,
+    ) -> Option<&ArticleRecord> {
+        self.published_articles
+            .iter()
+            .find(|a| a.slug == slug && a.lang == lang)
+    }
+
+    /// Finds any article (published or draft) by slug for `/admin/articles` (preferring `En`).
     #[must_use]
     pub fn find_any_article(&self, slug: &str) -> Option<&ArticleRecord> {
-        self.all_articles.iter().find(|a| a.slug == slug)
+        self.find_any_article_lang(slug, ArticleLang::En)
+            .or_else(|| self.find_any_article_lang(slug, ArticleLang::Th))
+    }
+
+    /// Finds any article (published or draft) for an exact `(slug, lang)` pair.
+    #[must_use]
+    pub fn find_any_article_lang(&self, slug: &str, lang: ArticleLang) -> Option<&ArticleRecord> {
+        self.all_articles
+            .iter()
+            .find(|a| a.slug == slug && a.lang == lang)
+    }
+
+    /// Returns `(has_en, has_th)` across **published** articles for `slug`.
+    #[must_use]
+    pub fn published_langs_for_slug(&self, slug: &str) -> (bool, bool) {
+        let has_en = self
+            .published_articles
+            .iter()
+            .any(|a| a.slug == slug && a.lang == ArticleLang::En);
+        let has_th = self
+            .published_articles
+            .iter()
+            .any(|a| a.slug == slug && a.lang == ArticleLang::Th);
+        (has_en, has_th)
+    }
+
+    /// Returns `(has_en, has_th)` across **all** (published + draft) articles for `slug`.
+    #[must_use]
+    pub fn all_langs_for_slug(&self, slug: &str) -> (bool, bool) {
+        let has_en = self
+            .all_articles
+            .iter()
+            .any(|a| a.slug == slug && a.lang == ArticleLang::En);
+        let has_th = self
+            .all_articles
+            .iter()
+            .any(|a| a.slug == slug && a.lang == ArticleLang::Th);
+        (has_en, has_th)
+    }
+
+    /// Returns deduplicated canonical published articles (one entry per slug when `lang_filter`
+    /// is `None`, preferring `En` over `Th`; or all published articles matching `Some(lang)`).
+    #[must_use]
+    pub fn canonical_published_articles(
+        &self,
+        lang_filter: Option<ArticleLang>,
+    ) -> Vec<&ArticleRecord> {
+        if let Some(lang) = lang_filter {
+            return self
+                .published_articles
+                .iter()
+                .filter(|a| a.lang == lang)
+                .collect();
+        }
+
+        let mut seen: HashSet<&str> = HashSet::with_capacity(self.published_articles.len());
+        let mut out = Vec::with_capacity(self.published_articles.len());
+        for article in &self.published_articles {
+            if seen.insert(article.slug.as_str())
+                && let Some(canonical) = self.find_published_article(&article.slug)
+            {
+                out.push(canonical);
+            }
+        }
+        out
     }
 
     /// Finds a tool record by slug.

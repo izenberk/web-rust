@@ -7,7 +7,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use content_store::{
-    AboutDraftInput, ArticleDraftInput, ContentError, frontmatter::parse_csv_tags,
+    AboutDraftInput, ArticleDraftInput, ArticleLang, ContentError, frontmatter::parse_csv_tags,
+    validate_slug,
 };
 use serde::Deserialize;
 use web_ssr::{
@@ -39,6 +40,8 @@ pub struct PreviewForm {
 pub struct ArticleSaveForm {
     pub csrf_token: String,
     pub slug: String,
+    #[serde(default)]
+    pub lang: Option<String>,
     pub title: String,
     pub summary: String,
     #[serde(default)]
@@ -48,6 +51,17 @@ pub struct ArticleSaveForm {
     #[serde(default)]
     pub published: Option<String>,
     pub raw_markdown: String,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct NewArticleQuery {
+    pub slug: Option<String>,
+    pub lang: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+pub struct LangQuery {
+    pub lang: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -268,18 +282,35 @@ pub async fn admin_articles_redirect_get(
     admin_redirect("/admin", None)
 }
 
-/// `GET /admin/articles/new`
+/// `GET /admin/articles/new` (supports optional `?slug=...&lang=en|th` prefill for adding a translation)
 pub async fn admin_new_article_get(
     State(hub): State<Arc<ControlHub>>,
     headers: HeaderMap,
+    Query(q): Query<NewArticleQuery>,
 ) -> Response {
     let auth = match require_auth_get(&hub, &headers) {
         Ok(a) => a,
         Err(resp) => return *resp,
     };
+    let mut form = AdminEditorForm::default();
+    if let Some(raw_lang) = q.lang.as_deref()
+        && let Some(parsed_lang) = ArticleLang::parse(raw_lang)
+    {
+        form.lang = parsed_lang;
+    }
+    if let Some(raw_slug) = q.slug.as_deref()
+        && let Ok(valid_slug) = validate_slug(raw_slug)
+    {
+        let snap = hub.content_store().snapshot();
+        if let Some(sibling) = snap.find_any_article(&valid_slug) {
+            form.tags_csv = sibling.tags.join(", ");
+            form.lab_preset_url = sibling.lab_preset_url.clone().unwrap_or_default();
+        }
+        form.slug = valid_slug;
+    }
     let html = render_admin_editor(
         &AdminEditorMode::Create,
-        &AdminEditorForm::default(),
+        &form,
         &auth.csrf_token(),
         None,
         hub.site_origin(),
@@ -287,24 +318,40 @@ pub async fn admin_new_article_get(
     admin_html_response(StatusCode::OK, html)
 }
 
-/// `GET /admin/articles/{slug}/edit`
+/// `GET /admin/articles/{slug}/edit` (supports optional `?lang=en|th`)
 pub async fn admin_edit_article_get(
     State(hub): State<Arc<ControlHub>>,
     headers: HeaderMap,
     Path(slug): Path<String>,
+    Query(q): Query<LangQuery>,
 ) -> Response {
     let auth = match require_auth_get(&hub, &headers) {
         Ok(a) => a,
         Err(resp) => return *resp,
     };
+    let Ok(valid_slug) = validate_slug(&slug) else {
+        return admin_plain_error(StatusCode::BAD_REQUEST, "invalid slug");
+    };
+    if valid_slug != slug {
+        return admin_plain_error(StatusCode::BAD_REQUEST, "invalid slug");
+    }
     let snap = hub.content_store().snapshot();
-    let Some(article) = snap.find_any_article(&slug) else {
+    let article = if let Some(raw_lang) = q.lang.as_deref() {
+        let Some(lang) = ArticleLang::parse(raw_lang) else {
+            return admin_plain_error(StatusCode::BAD_REQUEST, "invalid language");
+        };
+        snap.find_any_article_lang(&valid_slug, lang)
+    } else {
+        snap.find_any_article(&valid_slug)
+    };
+    let Some(article) = article else {
         return admin_plain_error(StatusCode::NOT_FOUND, "article not found");
     };
     let form = AdminEditorForm::from_article(article);
     let html = render_admin_editor(
         &AdminEditorMode::Edit {
             existing_slug: article.slug.clone(),
+            existing_lang: article.lang,
         },
         &form,
         &auth.csrf_token(),
@@ -314,7 +361,7 @@ pub async fn admin_edit_article_get(
     admin_html_response(StatusCode::OK, html)
 }
 
-/// `POST /admin/articles` — Creates a new article atomically on disk + promotes `ArcSwap`.
+/// `POST /admin/articles` — Creates a new `(slug, lang)` article atomically on disk + promotes `ArcSwap`.
 pub async fn admin_create_article_post(
     State(hub): State<Arc<ControlHub>>,
     headers: HeaderMap,
@@ -324,7 +371,21 @@ pub async fn admin_create_article_post(
         Ok(a) => a,
         Err(resp) => return *resp,
     };
-    let (draft, ui_form) = to_draft_and_form(form);
+    let (draft, ui_form) = match to_draft_and_form(form) {
+        Ok(pair) => pair,
+        Err(boxed) => {
+            let (err, ui_form) = *boxed;
+            let msg = err.to_string();
+            let html = render_admin_editor(
+                &AdminEditorMode::Create,
+                &ui_form,
+                &auth.csrf_token(),
+                Some(&msg),
+                hub.site_origin(),
+            );
+            return admin_html_response(StatusCode::BAD_REQUEST, html);
+        }
+    };
     match hub.content_store().create_article(draft) {
         Ok(saved) => admin_redirect(&format!("/admin?saved={}", saved.slug), None),
         Err(err) => {
@@ -342,25 +403,63 @@ pub async fn admin_create_article_post(
     }
 }
 
-/// `POST /admin/articles/{slug}` — Updates an existing article atomically on disk + promotes `ArcSwap`.
+/// `POST /admin/articles/{slug}` — Updates an existing `(slug, lang)` article atomically on disk + promotes `ArcSwap`.
 pub async fn admin_update_article_post(
     State(hub): State<Arc<ControlHub>>,
     headers: HeaderMap,
     Path(existing_slug): Path<String>,
+    Query(q): Query<LangQuery>,
     Form(form): Form<ArticleSaveForm>,
 ) -> Response {
     let auth = match require_auth_post(&hub, &headers, &form.csrf_token) {
         Ok(a) => a,
         Err(resp) => return *resp,
     };
-    let (draft, ui_form) = to_draft_and_form(form);
-    match hub.content_store().update_article(&existing_slug, draft) {
+    let Ok(valid_existing_slug) = validate_slug(&existing_slug) else {
+        return admin_plain_error(StatusCode::BAD_REQUEST, "invalid slug");
+    };
+    if valid_existing_slug != existing_slug {
+        return admin_plain_error(StatusCode::BAD_REQUEST, "invalid slug");
+    }
+    let explicit_lang = match q.lang.as_deref() {
+        Some(raw) => match ArticleLang::parse(raw) {
+            Some(l) => Some(l),
+            None => return admin_plain_error(StatusCode::BAD_REQUEST, "invalid language"),
+        },
+        None => None,
+    };
+    let (draft, ui_form) = match to_draft_and_form(form) {
+        Ok(pair) => pair,
+        Err(boxed) => {
+            let (err, ui_form) = *boxed;
+            let msg = err.to_string();
+            let html = render_admin_editor(
+                &AdminEditorMode::Edit {
+                    existing_slug: valid_existing_slug,
+                    existing_lang: explicit_lang.unwrap_or(ArticleLang::En),
+                },
+                &ui_form,
+                &auth.csrf_token(),
+                Some(&msg),
+                hub.site_origin(),
+            );
+            return admin_html_response(StatusCode::BAD_REQUEST, html);
+        }
+    };
+    let existing_lang = explicit_lang.unwrap_or(draft.lang);
+    match hub
+        .content_store()
+        .update_article_lang(&valid_existing_slug, existing_lang, draft)
+    {
         Ok(saved) => admin_redirect(&format!("/admin?saved={}", saved.slug), None),
         Err(err) => {
             let status = status_for_content_error(&err);
             let msg = err.to_string();
             let html = render_admin_editor(
-                &AdminEditorMode::Edit { existing_slug },
+                &AdminEditorMode::Edit {
+                    existing_slug: valid_existing_slug,
+                    existing_lang,
+                },
                 &ui_form,
                 &auth.csrf_token(),
                 Some(&msg),
@@ -371,18 +470,32 @@ pub async fn admin_update_article_post(
     }
 }
 
-/// `POST /admin/articles/{slug}/delete` — Deletes an article from disk + promotes `ArcSwap`.
+/// `POST /admin/articles/{slug}/delete` — Deletes a `(slug, lang)` article from disk + promotes `ArcSwap`.
 pub async fn admin_delete_article_post(
     State(hub): State<Arc<ControlHub>>,
     headers: HeaderMap,
     Path(slug): Path<String>,
+    Query(q): Query<LangQuery>,
     Form(form): Form<CsrfOnlyForm>,
 ) -> Response {
     if let Err(resp) = require_auth_post(&hub, &headers, &form.csrf_token) {
         return *resp;
     }
-    match hub.content_store().delete_article(&slug) {
-        Ok(()) => admin_redirect(&format!("/admin?deleted={slug}"), None),
+    let Ok(valid_slug) = validate_slug(&slug) else {
+        return admin_plain_error(StatusCode::BAD_REQUEST, "invalid slug");
+    };
+    if valid_slug != slug {
+        return admin_plain_error(StatusCode::BAD_REQUEST, "invalid slug");
+    }
+    let lang = match q.lang.as_deref() {
+        Some(raw) => match ArticleLang::parse(raw) {
+            Some(l) => l,
+            None => return admin_plain_error(StatusCode::BAD_REQUEST, "invalid language"),
+        },
+        None => ArticleLang::En,
+    };
+    match hub.content_store().delete_article_lang(&valid_slug, lang) {
+        Ok(()) => admin_redirect(&format!("/admin?deleted={valid_slug}"), None),
         Err(err) => admin_plain_error(status_for_content_error(&err), "failed to delete article"),
     }
 }
@@ -420,6 +533,7 @@ pub async fn admin_update_about_post(
     };
     let ui_form = AdminEditorForm {
         slug: "about".to_owned(),
+        lang: ArticleLang::En,
         title: form.title.clone(),
         summary: form.summary.clone(),
         tags_csv: String::new(),
@@ -464,7 +578,9 @@ pub async fn admin_preview_post(
     }
 }
 
-fn to_draft_and_form(form: ArticleSaveForm) -> (ArticleDraftInput, AdminEditorForm) {
+fn to_draft_and_form(
+    form: ArticleSaveForm,
+) -> Result<(ArticleDraftInput, AdminEditorForm), Box<(ContentError, AdminEditorForm)>> {
     let published = form.published.is_some();
     let tags = parse_csv_tags(&form.tags);
     let lab_preset_url = if form.lab_preset_url.trim().is_empty() {
@@ -472,8 +588,13 @@ fn to_draft_and_form(form: ArticleSaveForm) -> (ArticleDraftInput, AdminEditorFo
     } else {
         Some(form.lab_preset_url.clone())
     };
+    let parsed_lang = match form.lang.as_deref() {
+        Some(raw) if !raw.trim().is_empty() => ArticleLang::parse(raw),
+        _ => Some(ArticleLang::En),
+    };
     let ui_form = AdminEditorForm {
         slug: form.slug.clone(),
+        lang: parsed_lang.unwrap_or(ArticleLang::En),
         title: form.title.clone(),
         summary: form.summary.clone(),
         tags_csv: form.tags,
@@ -481,8 +602,12 @@ fn to_draft_and_form(form: ArticleSaveForm) -> (ArticleDraftInput, AdminEditorFo
         published,
         raw_markdown: form.raw_markdown.clone(),
     };
+    let Some(lang) = parsed_lang else {
+        return Err(Box::new((ContentError::InvalidLang, ui_form)));
+    };
     let draft = ArticleDraftInput {
         slug: form.slug,
+        lang,
         title: form.title,
         summary: form.summary,
         tags,
@@ -490,7 +615,7 @@ fn to_draft_and_form(form: ArticleSaveForm) -> (ArticleDraftInput, AdminEditorFo
         published,
         raw_markdown: form.raw_markdown,
     };
-    (draft, ui_form)
+    Ok((draft, ui_form))
 }
 
 fn status_for_content_error(err: &ContentError) -> StatusCode {

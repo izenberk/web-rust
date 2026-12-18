@@ -29,9 +29,10 @@ use crate::admin_routes::{
 use crate::assets::{serve_embedded_asset, serve_embedded_index};
 use crate::config::ServerConfig;
 use crate::editorial::{
-    about_handler, article_detail_handler, articles_index_handler, editorial_css_handler,
-    editorial_js_handler, home_handler, permanent_redirect_response, robots_handler, rss_handler,
-    sitemap_handler, studio_js_handler, tool_detail_handler, tools_index_handler,
+    about_handler, article_detail_handler, article_detail_lang_handler, articles_index_handler,
+    editorial_css_handler, editorial_js_handler, home_handler, permanent_redirect_response,
+    robots_handler, rss_handler, sitemap_handler, studio_js_handler, tool_detail_handler,
+    tools_index_handler,
 };
 use crate::error::ServerControlError;
 use crate::hub::{AllocSnapshotFn, ControlHub, run_telemetry_loop, run_workload_coordinator};
@@ -84,6 +85,7 @@ pub fn build_router(hub: Arc<ControlHub>) -> Router {
             get(|| async { permanent_redirect_response("/articles") }),
         )
         .route("/articles/{slug}", get(article_detail_handler))
+        .route("/articles/{slug}/{lang}", get(article_detail_lang_handler))
         .route("/tools", get(tools_index_handler))
         .route(
             "/tools/",

@@ -12,7 +12,7 @@
     <link rel="manifest" href="/manifest.json" />
     <meta
       name="description"
-      content="Isolated live Rust telemetry HUD (10 Hz), dual Tokio runtimes, and interactive tail-latency Load Arena."
+      content="Isolated live Rust telemetry HUD (10 Hz), dual Tokio runtimes, and four interactive systems labs: Load Arena, Sympathy Lab, Binary WAL, and 5-Node Raft Chaos."
     />
     <link rel="canonical" href="https://izenberk.com/lab" />
     <meta property="og:site_name" content="izenberk.com" />
@@ -20,7 +20,7 @@
     <meta property="og:title" content="Systems Lab — Rust Systems Mission Control | izenberk" />
     <meta
       property="og:description"
-      content="Watch live Rust heap allocations and Linux VmRSS stream at 10 Hz while running lock-contention and zero-copy benchmarks."
+      content="Run live Rust Load Arena, Mechanical Sympathy cache-line showdowns, Binary WAL CRC32/Bloom storage, and 5-node Raft Chaos simulations at 10 Hz."
     />
     <meta property="og:url" content="https://izenberk.com/lab" />
     <meta property="og:image" content="https://izenberk.com/og-image.png" />
@@ -31,7 +31,7 @@
     <meta name="twitter:title" content="Systems Lab — Rust Systems Mission Control | izenberk" />
     <meta
       name="twitter:description"
-      content="Watch live Rust heap allocations and Linux VmRSS stream at 10 Hz while running lock-contention and zero-copy benchmarks."
+      content="Run live Rust Load Arena, Mechanical Sympathy cache-line showdowns, Binary WAL CRC32/Bloom storage, and 5-node Raft Chaos simulations at 10 Hz."
     />
     <meta name="twitter:image" content="https://izenberk.com/og-image.png" />
     <link rel="stylesheet" href="/src/styles/main.css" />
@@ -193,6 +193,7 @@
 
           <div class="module-meta mono">
             <span id="nav-seq-meta">seq: -- · gaps: 0</span>
+            <a class="meta-link" href="/articles?tag=lab-guide">Lab Guides (EN/ไทย) &#8599;</a>
             <a class="meta-link" href="/tools/mission-control">Lab Architecture &#8599;</a>
           </div>
         </div>
@@ -221,7 +222,7 @@
             <form id="load-job-form" class="lab-card control-card" novalidate>
               <div class="card-header-row">
                 <div>
-                  <div class="card-kicker mono">CONTENTION &amp; ZERO-COPY KERNELS</div>
+                  <div class="card-kicker mono">CONTENTION &amp; ZERO-COPY KERNELS · <a class="meta-link" href="/articles/lab-01-load-arena">Guide EN</a> / <a class="meta-link" href="/articles/lab-01-load-arena/th">ไทย</a></div>
                   <h1 class="card-title">Benchmark Parameters</h1>
                 </div>
                 <span class="rate-chip mono">1 job / IP / 5s</span>
@@ -476,7 +477,7 @@
             <form id="sympathy-job-form" class="lab-card control-card" novalidate>
               <div class="card-header-row">
                 <div>
-                  <div class="card-kicker mono">64 B CACHE LINE &amp; MEMORY LAYOUT</div>
+                  <div class="card-kicker mono">64 B CACHE LINE &amp; MEMORY LAYOUT · <a class="meta-link" href="/articles/lab-02-sympathy-lab">Guide EN</a> / <a class="meta-link" href="/articles/lab-02-sympathy-lab/th">ไทย</a></div>
                   <h2 class="card-title">Mechanical Sympathy</h2>
                 </div>
                 <span class="rate-chip mono">32 MiB Fixed Arena</span>
@@ -700,7 +701,7 @@
           <section class="lab-card" aria-label="Binary WAL Storage Metrics">
             <div class="card-header-row">
               <div>
-                <div class="card-kicker mono">APPEND-ONLY LOG · IEEE CRC32 · 8192-BIT BLOOM FILTER</div>
+                <div class="card-kicker mono">APPEND-ONLY LOG · IEEE CRC32 · 8192-BIT BLOOM FILTER · <a class="meta-link" href="/articles/lab-03-binary-wal">Guide EN</a> / <a class="meta-link" href="/articles/lab-03-binary-wal/th">ไทย</a></div>
                 <h1 class="card-title">Binary WAL Engine Telemetry</h1>
               </div>
               <span id="wal-source-badge" class="term-badge term-warn mono">BASELINE SEED</span>
@@ -1027,7 +1028,7 @@
           <section class="lab-card" aria-label="Raft Cluster Consensus Telemetry">
             <div class="card-header-row">
               <div>
-                <div class="card-kicker mono">5-NODE IN-MEMORY RAFT · VIRTUAL ROUTER · 64-BIT SEED DETERMINISM</div>
+                <div class="card-kicker mono">5-NODE IN-MEMORY RAFT · VIRTUAL ROUTER · 64-BIT SEED DETERMINISM · <a class="meta-link" href="/articles/lab-04-raft-chaos">Guide EN</a> / <a class="meta-link" href="/articles/lab-04-raft-chaos/th">ไทย</a></div>
                 <h1 class="card-title">Consensus &amp; Chaos in a Box</h1>
               </div>
               <span id="raft-source-badge" class="term-badge term-warn mono">BASELINE SEED</span>

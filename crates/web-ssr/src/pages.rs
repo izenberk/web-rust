@@ -1,6 +1,6 @@
 //! Public editorial SSR pages, DBeaver-style `/tools/arlog` download hero, and SEO feeds.
 
-use content_store::{ArticleRecord, SiteCache, TocHeading, ToolRecord};
+use content_store::{ArticleLang, ArticleRecord, SiteCache, TocHeading, ToolRecord};
 use serde_json::json;
 
 use crate::html::HtmlBuf;
@@ -175,6 +175,8 @@ pub fn render_home(cache: &SiteCache, origin: &str) -> String {
         active_nav: NavSection::Home,
         json_ld: Some(person_ld),
         noindex: false,
+        lang: "en",
+        alternates: Vec::new(),
     };
 
     render_document(&meta, |h| {
@@ -194,15 +196,18 @@ pub fn render_home(cache: &SiteCache, origin: &str) -> String {
         h.raw("<section class=\"section-wrap\" aria-label=\"Platform Highlights\">\n");
         h.raw("  <div class=\"bento-home\">\n");
 
-        // Card 1: Systems Lab (2-col featured)
+        // Card 1: Systems Lab (2-col featured — all 4 live modules)
         h.raw("    <article class=\"card card-featured\">\n");
-        h.raw("      <div class=\"card-kicker mono\">INTERACTIVE WORKSPACE · /LAB</div>\n");
+        h.raw("      <div class=\"card-kicker mono\">INTERACTIVE WORKSPACE · /LAB · 4 LIVE MODULES</div>\n");
         h.raw("      <h2 class=\"card-heading\">Rust Systems Mission Control</h2>\n");
-        h.raw("      <p class=\"card-copy\">All live telemetry lives inside its own dedicated instrument console: real 10 Hz heap &amp; Linux VmRSS HUD, isolated dual Tokio runtimes, multiplayer Load Arena (Mutex vs. Lock-Free, serde_json vs. rkyv), and Live Trace Drawer.</p>\n");
+        h.raw("      <p class=\"card-copy\">All live telemetry lives inside its own dedicated instrument console: real 10 Hz heap &amp; Linux VmRSS HUD, isolated dual Tokio runtimes, and four interactive systems labs—Load Arena, Mechanical Sympathy, Binary WAL, and 5-Node Raft Chaos.</p>\n");
         h.raw("      <div class=\"chip-row mono\">\n");
-        h.raw("        <span class=\"chip\">10 Hz Allocator HUD</span>\n");
-        h.raw("        <span class=\"chip\">HDR Tail Latency</span>\n");
-        h.raw("        <span class=\"chip\">Dual Runtimes</span>\n");
+        h.raw("        <a class=\"chip chip-link\" href=\"/lab\">01 Load Arena</a>\n");
+        h.raw(
+            "        <a class=\"chip chip-link\" href=\"/lab?tab=sympathy\">02 Sympathy Lab</a>\n",
+        );
+        h.raw("        <a class=\"chip chip-link\" href=\"/lab?tab=wal\">03 Binary WAL</a>\n");
+        h.raw("        <a class=\"chip chip-link\" href=\"/lab?tab=raft\">04 Raft Chaos</a>\n");
         h.raw("      </div>\n");
         h.raw("      <div class=\"card-foot\">\n");
         h.raw("        <a class=\"text-link\" href=\"/lab\">Enter Systems Lab &rarr;</a>\n");
@@ -240,12 +245,14 @@ pub fn render_home(cache: &SiteCache, origin: &str) -> String {
         h.raw("    <h2 class=\"section-title\">Latest Writing</h2>\n");
         h.raw("    <a class=\"text-link mono\" href=\"/articles\">All articles &rarr;</a>\n");
         h.raw("  </div>\n");
-        if cache.published_articles.is_empty() {
+        let canonical_articles = cache.canonical_published_articles(None);
+        if canonical_articles.is_empty() {
             h.raw("  <p class=\"muted\">No published articles yet.</p>\n");
         } else {
             h.raw("  <div class=\"article-list\">\n");
-            for article in cache.published_articles.iter().take(3) {
-                render_article_card(h, article);
+            for article in canonical_articles.into_iter().take(4) {
+                let langs = cache.published_langs_for_slug(&article.slug);
+                render_article_card(h, article, langs, None);
             }
             h.raw("  </div>\n");
         }
@@ -253,56 +260,58 @@ pub fn render_home(cache: &SiteCache, origin: &str) -> String {
     })
 }
 
-/// Renders the filterable published articles index (`GET /articles`).
+/// Renders the filterable published articles index (`GET /articles`) with optional tag and language filters.
 #[must_use]
-pub fn render_articles_index(cache: &SiteCache, active_tag: Option<&str>, origin: &str) -> String {
+pub fn render_articles_index(
+    cache: &SiteCache,
+    active_tag: Option<&str>,
+    active_lang: Option<ArticleLang>,
+    origin: &str,
+) -> String {
     let canonical = format!("{origin}/articles");
     let meta = PageMeta {
         title: "Articles — izenberk",
-        description: "Deep-dive engineering stories on Rust concurrency, tail latency, memory layout, and verifiable AI workflows.",
+        description: "Deep-dive engineering stories and bilingual EN/TH lab guides on Rust concurrency, tail latency, memory layout, binary WAL storage, and Raft consensus.",
         canonical_url: &canonical,
         og_type: "website",
         active_nav: NavSection::Articles,
         json_ld: None,
         noindex: false,
+        lang: active_lang.map_or("en", ArticleLang::code),
+        alternates: Vec::new(),
     };
 
     render_document(&meta, |h| {
         h.raw("<section class=\"page-header\">\n");
-        h.raw("  <div class=\"eyebrow mono\">ENGINEERING WRITING</div>\n");
+        h.raw("  <div class=\"eyebrow mono\">ENGINEERING WRITING · EN / ไทย</div>\n");
         h.raw("  <h1 class=\"page-title\">Articles</h1>\n");
-        h.raw("  <p class=\"page-subtitle\">Notes from building deterministic Rust infrastructure, measuring real tail latency, and hardening AI agent tooling.</p>\n");
+        h.raw("  <p class=\"page-subtitle\">Notes and interactive lab guides on deterministic Rust infrastructure, tail latency, mechanical sympathy, binary storage, and Raft consensus.</p>\n");
         h.raw("</section>\n");
 
-        // Tag filter row + result count
+        // Deduplicated per-slug articles filtered by optional language & tag.
+        // When `active_lang` is `None` and a tag exists only on a translation (e.g. `TH`),
+        // match and surface that translation so every tag pill in `cache.all_tags` resolves.
         let filtered: Vec<&ArticleRecord> = cache
-            .published_articles
-            .iter()
-            .filter(|a| match active_tag {
-                Some(t) => a.tags.iter().any(|at| at == t),
-                None => true,
+            .canonical_published_articles(active_lang)
+            .into_iter()
+            .filter_map(|canonical| match active_tag {
+                None => Some(canonical),
+                Some(t) if canonical.tags.iter().any(|at| at == t) => Some(canonical),
+                Some(t) if active_lang.is_none() => cache
+                    .published_articles
+                    .iter()
+                    .find(|a| a.slug == canonical.slug && a.tags.iter().any(|at| at == t)),
+                Some(_) => None,
             })
             .collect();
 
         h.raw("<div class=\"filter-bar\">\n");
-        h.raw("  <nav class=\"tag-filter-row mono\" aria-label=\"Filter articles by tag\">\n");
-        h.raw("    <a class=\"tag-pill");
-        if active_tag.is_none() {
-            h.raw(" tag-pill-active\" aria-current=\"page");
-        }
-        h.raw("\" href=\"/articles\">all</a>\n");
-        for tag in &cache.all_tags {
-            h.raw("    <a class=\"tag-pill");
-            if active_tag == Some(tag.as_str()) {
-                h.raw(" tag-pill-active\" aria-current=\"page");
-            }
-            h.raw("\"");
-            let href = format!("/articles?tag={tag}");
-            h.attr("href", &href);
-            h.raw(">#");
-            h.text(tag);
-            h.raw("</a>\n");
-        }
+        h.raw(
+            "  <nav class=\"lang-filter-row mono\" aria-label=\"Filter articles by language\">\n",
+        );
+        render_lang_filter_pill(h, "All", None, active_lang, active_tag);
+        render_lang_filter_pill(h, "EN", Some(ArticleLang::En), active_lang, active_tag);
+        render_lang_filter_pill(h, "ไทย", Some(ArticleLang::Th), active_lang, active_tag);
         h.raw("  </nav>\n");
         h.raw("  <div class=\"filter-count mono\">");
         h.u64(filtered.len() as u64);
@@ -311,11 +320,40 @@ pub fn render_articles_index(cache: &SiteCache, active_tag: Option<&str>, origin
         } else {
             h.raw(" articles");
         }
+        if let Some(lang) = active_lang {
+            h.raw(" · ");
+            h.text(lang.badge_label());
+        }
         if let Some(tag) = active_tag {
             h.raw(" · #");
             h.text(tag);
         }
         h.raw("</div>\n");
+        h.raw("</div>\n");
+
+        h.raw("<div class=\"filter-bar\">\n");
+        h.raw("  <nav class=\"tag-filter-row mono\" aria-label=\"Filter articles by tag\">\n");
+        let all_tags_href = articles_filter_href(None, active_lang);
+        h.raw("    <a class=\"tag-pill");
+        if active_tag.is_none() {
+            h.raw(" tag-pill-active\" aria-current=\"page");
+        }
+        h.raw("\"");
+        h.attr("href", &all_tags_href);
+        h.raw(">all</a>\n");
+        for tag in &cache.all_tags {
+            let href = articles_filter_href(Some(tag), active_lang);
+            h.raw("    <a class=\"tag-pill");
+            if active_tag == Some(tag.as_str()) {
+                h.raw(" tag-pill-active\" aria-current=\"page");
+            }
+            h.raw("\"");
+            h.attr("href", &href);
+            h.raw(">#");
+            h.text(tag);
+            h.raw("</a>\n");
+        }
+        h.raw("  </nav>\n");
         h.raw("</div>\n");
 
         if filtered.is_empty() {
@@ -326,23 +364,41 @@ pub fn render_articles_index(cache: &SiteCache, active_tag: Option<&str>, origin
         } else {
             h.raw("<div class=\"article-list\">\n");
             for article in filtered {
-                render_article_card(h, article);
+                let langs = cache.published_langs_for_slug(&article.slug);
+                render_article_card(h, article, langs, active_lang);
             }
             h.raw("</div>\n");
         }
     })
 }
 
-/// Renders a single published article (`GET /articles/{slug}`) with responsive `860px` max prose column and sticky TOC.
+/// Renders a single published article (`GET /articles/{slug}` or `/articles/{slug}/th`)
+/// with responsive `860px` max prose column, pure-HTML `EN | ไทย` switcher, and sticky TOC.
 #[must_use]
-pub fn render_article_detail(article: &ArticleRecord, origin: &str) -> String {
-    let canonical = format!("{origin}/articles/{}", article.slug);
+pub fn render_article_detail(cache: &SiteCache, article: &ArticleRecord, origin: &str) -> String {
+    let (has_en, has_th) = cache.published_langs_for_slug(&article.slug);
+    let en_path = format!("/articles/{}", article.slug);
+    let th_path = format!("/articles/{}/th", article.slug);
+    let canonical = if article.lang == ArticleLang::Th && has_en {
+        format!("{origin}{th_path}")
+    } else {
+        format!("{origin}{en_path}")
+    };
+
+    let mut alternates = Vec::new();
+    if has_en && has_th {
+        alternates.push(("en", format!("{origin}{en_path}")));
+        alternates.push(("th", format!("{origin}{th_path}")));
+        alternates.push(("x-default", format!("{origin}{en_path}")));
+    }
+
     let title = format!("{} — izenberk", article.title);
     let article_ld = json!({
         "@context": "https://schema.org",
         "@type": "TechArticle",
         "headline": article.title,
         "description": article.summary,
+        "inLanguage": article.lang.code(),
         "datePublished": article.published_at,
         "dateModified": article.updated_at,
         "url": canonical,
@@ -361,6 +417,8 @@ pub fn render_article_detail(article: &ArticleRecord, origin: &str) -> String {
         active_nav: NavSection::Articles,
         json_ld: Some(article_ld),
         noindex: false,
+        lang: article.lang.code(),
+        alternates,
     };
 
     render_document(&meta, |h| {
@@ -371,16 +429,41 @@ pub fn render_article_detail(article: &ArticleRecord, origin: &str) -> String {
         h.raw("<div class=\"article-layout\">\n");
         h.raw("  <article class=\"prose-column\">\n");
         h.raw("    <header class=\"article-head\">\n");
-        h.raw("      <div class=\"article-meta mono\">\n");
-        h.raw("        <time");
+        h.raw("      <div class=\"article-meta-bar\">\n");
+        h.raw("        <div class=\"article-meta mono\">\n");
+        h.raw("          <time");
         h.attr("datetime", &article.published_at);
         h.raw(">");
         h.text(short_date(&article.published_at));
         h.raw("</time>\n");
-        h.raw("        <span>·</span>\n");
-        h.raw("        <span>");
+        h.raw("          <span>·</span>\n");
+        h.raw("          <span>");
         h.u64(u64::from(article.reading_mins));
         h.raw(" min read</span>\n");
+        h.raw("          <span class=\"lang-badge\">");
+        h.text(article.lang.badge_label());
+        h.raw("</span>\n");
+        h.raw("        </div>\n");
+        if has_en && has_th {
+            h.raw("        <nav class=\"lang-switch mono\" aria-label=\"Article language\">\n");
+            h.raw("          <a class=\"lang-switch-btn");
+            if article.lang == ArticleLang::En {
+                h.raw(" lang-switch-active\" aria-current=\"page");
+            }
+            h.raw("\"");
+            h.attr("href", &en_path);
+            h.attr("hreflang", "en");
+            h.raw(">EN</a>\n");
+            h.raw("          <a class=\"lang-switch-btn");
+            if article.lang == ArticleLang::Th {
+                h.raw(" lang-switch-active\" aria-current=\"page");
+            }
+            h.raw("\"");
+            h.attr("href", &th_path);
+            h.attr("hreflang", "th");
+            h.raw(">ไทย</a>\n");
+            h.raw("        </nav>\n");
+        }
         h.raw("      </div>\n");
         h.raw("      <h1 class=\"article-title\">");
         h.text(&article.title);
@@ -443,6 +526,8 @@ pub fn render_tools_index(cache: &SiteCache, origin: &str) -> String {
         active_nav: NavSection::Tools,
         json_ld: None,
         noindex: false,
+        lang: "en",
+        alternates: Vec::new(),
     };
 
     render_document(&meta, |h| {
@@ -505,6 +590,8 @@ pub fn render_tool_detail(
         active_nav: NavSection::Tools,
         json_ld: Some(app_ld),
         noindex: false,
+        lang: "en",
+        alternates: Vec::new(),
     };
 
     render_document(&meta, |h| {
@@ -754,6 +841,8 @@ pub fn render_about(cache: &SiteCache, origin: &str) -> String {
         active_nav: NavSection::About,
         json_ld: None,
         noindex: false,
+        lang: "en",
+        alternates: Vec::new(),
     };
 
     render_document(&meta, |h| {
@@ -806,6 +895,8 @@ pub fn render_not_found_page(origin: &str) -> String {
         active_nav: NavSection::None,
         json_ld: None,
         noindex: true,
+        lang: "en",
+        alternates: Vec::new(),
     };
     render_document(&meta, |h| {
         h.raw("<section class=\"empty-panel\">\n");
@@ -841,10 +932,15 @@ pub fn render_sitemap_xml(cache: &SiteCache, origin: &str) -> String {
         h.raw("</loc></url>\n");
     }
     for article in &cache.published_articles {
+        let (has_en, _) = cache.published_langs_for_slug(&article.slug);
+        let path = if article.lang == ArticleLang::Th && has_en {
+            format!("/articles/{}/th", article.slug)
+        } else {
+            format!("/articles/{}", article.slug)
+        };
         h.raw("  <url><loc>");
         h.text(origin);
-        h.raw("/articles/");
-        h.text(&article.slug);
+        h.text(&path);
         h.raw("</loc><lastmod>");
         h.text(&article.updated_at);
         h.raw("</lastmod></url>\n");
@@ -860,7 +956,7 @@ pub fn render_sitemap_xml(cache: &SiteCache, origin: &str) -> String {
     h.into_string()
 }
 
-/// Renders `/rss.xml` (RSS 2.0) covering all **published** articles only.
+/// Renders `/rss.xml` (RSS 2.0) covering all **published** canonical articles only.
 #[must_use]
 pub fn render_rss_xml(cache: &SiteCache, origin: &str) -> String {
     let mut h = HtmlBuf::with_capacity(4_096);
@@ -871,7 +967,7 @@ pub fn render_rss_xml(cache: &SiteCache, origin: &str) -> String {
     h.text(origin);
     h.raw("/articles</link>\n");
     h.raw("  <description>Rust systems engineering, tail latency, and verifiable AI tooling.</description>\n");
-    for article in &cache.published_articles {
+    for article in cache.canonical_published_articles(None) {
         h.raw("  <item>\n");
         h.raw("    <title>");
         h.text(&article.title);
@@ -898,8 +994,47 @@ pub fn render_rss_xml(cache: &SiteCache, origin: &str) -> String {
     h.into_string()
 }
 
-fn render_article_card(h: &mut HtmlBuf, article: &ArticleRecord) {
-    let href = format!("/articles/{}", article.slug);
+fn articles_filter_href(tag: Option<&str>, lang: Option<ArticleLang>) -> String {
+    match (tag, lang) {
+        (None, None) => "/articles".to_owned(),
+        (Some(t), None) => format!("/articles?tag={t}"),
+        (None, Some(l)) => format!("/articles?lang={}", l.code()),
+        (Some(t), Some(l)) => format!("/articles?tag={t}&lang={}", l.code()),
+    }
+}
+
+fn render_lang_filter_pill(
+    h: &mut HtmlBuf,
+    label: &str,
+    target_lang: Option<ArticleLang>,
+    active_lang: Option<ArticleLang>,
+    active_tag: Option<&str>,
+) {
+    let href = articles_filter_href(active_tag, target_lang);
+    h.raw("    <a class=\"tag-pill");
+    if active_lang == target_lang {
+        h.raw(" tag-pill-active\" aria-current=\"page");
+    }
+    h.raw("\"");
+    h.attr("href", &href);
+    h.raw(">");
+    h.text(label);
+    h.raw("</a>\n");
+}
+
+fn render_article_card(
+    h: &mut HtmlBuf,
+    article: &ArticleRecord,
+    langs: (bool, bool),
+    active_lang: Option<ArticleLang>,
+) {
+    let (has_en, has_th) = langs;
+    let href =
+        if (active_lang == Some(ArticleLang::Th) || article.lang == ArticleLang::Th) && has_en {
+            format!("/articles/{}/th", article.slug)
+        } else {
+            format!("/articles/{}", article.slug)
+        };
     h.raw("    <article class=\"article-card\">\n");
     h.raw("      <div class=\"article-meta mono\">\n");
     h.raw("        <time");
@@ -911,6 +1046,13 @@ fn render_article_card(h: &mut HtmlBuf, article: &ArticleRecord) {
     h.raw("        <span>");
     h.u64(u64::from(article.reading_mins));
     h.raw(" min read</span>\n");
+    if has_en && has_th {
+        h.raw("        <span class=\"lang-badge\">EN · ไทย</span>\n");
+    } else {
+        h.raw("        <span class=\"lang-badge\">");
+        h.text(article.lang.badge_label());
+        h.raw("</span>\n");
+    }
     if article.lab_preset_url.is_some() {
         h.raw("        <span class=\"lab-badge\">Lab Preset</span>\n");
     }

@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use content_store::ArticleLang;
 use serde::Deserialize;
 use web_ssr::{
     DownloadVariation, EDITORIAL_CSS, EDITORIAL_JS, STUDIO_JS, default_arlog_variations,
@@ -21,10 +22,11 @@ pub const EDITORIAL_CSP: &str = "default-src 'self'; script-src 'self'; style-sr
 /// Strict Content-Security-Policy for owner `/admin/*` pages (`form-action 'self'`, no WebSockets).
 pub const ADMIN_CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'";
 
-/// Optional `?tag=` filter query for `/articles`.
+/// Optional `?tag=` and `?lang=` filter query for `/articles`.
 #[derive(Debug, Deserialize, Default)]
 pub struct ArticlesQuery {
     pub tag: Option<String>,
+    pub lang: Option<String>,
 }
 
 /// Applies global security headers + an explicit Content-Security-Policy to a response.
@@ -76,7 +78,7 @@ pub async fn home_handler(State(hub): State<Arc<ControlHub>>) -> Response {
     editorial_html_response(StatusCode::OK, html)
 }
 
-/// `GET /articles` — Published articles index with optional `?tag=` filter.
+/// `GET /articles` — Published articles index with optional `?tag=` and `?lang=` filters.
 pub async fn articles_index_handler(
     State(hub): State<Arc<ControlHub>>,
     Query(q): Query<ArticlesQuery>,
@@ -86,7 +88,8 @@ pub async fn articles_index_handler(
         .tag
         .as_deref()
         .and_then(|raw| content_store::validate_tag(raw).ok());
-    let html = render_articles_index(&snap, active_tag.as_deref(), hub.site_origin());
+    let active_lang = q.lang.as_deref().and_then(ArticleLang::parse);
+    let html = render_articles_index(&snap, active_tag.as_deref(), active_lang, hub.site_origin());
     editorial_html_response(StatusCode::OK, html)
 }
 
@@ -101,16 +104,77 @@ pub async fn article_detail_handler(
             render_not_found_page(hub.site_origin()),
         );
     };
+    if valid_slug != slug {
+        return editorial_html_response(
+            StatusCode::NOT_FOUND,
+            render_not_found_page(hub.site_origin()),
+        );
+    }
     let snap = hub.content_store().snapshot();
     match snap.find_published_article(&valid_slug) {
         Some(article) => {
-            let html = render_article_detail(article, hub.site_origin());
+            let html = render_article_detail(&snap, article, hub.site_origin());
             editorial_html_response(StatusCode::OK, html)
         }
         None => editorial_html_response(
             StatusCode::NOT_FOUND,
             render_not_found_page(hub.site_origin()),
         ),
+    }
+}
+
+/// `GET /articles/{slug}/{lang}` — Published translation detail (`/th`) or `308` canonical redirect (`/en`).
+pub async fn article_detail_lang_handler(
+    State(hub): State<Arc<ControlHub>>,
+    Path((slug, raw_lang)): Path<(String, String)>,
+) -> Response {
+    let Ok(valid_slug) = content_store::validate_slug(&slug) else {
+        return editorial_html_response(
+            StatusCode::NOT_FOUND,
+            render_not_found_page(hub.site_origin()),
+        );
+    };
+    if valid_slug != slug {
+        return editorial_html_response(
+            StatusCode::NOT_FOUND,
+            render_not_found_page(hub.site_origin()),
+        );
+    }
+    let lang = match raw_lang.as_str() {
+        "en" => ArticleLang::En,
+        "th" => ArticleLang::Th,
+        _ => {
+            return editorial_html_response(
+                StatusCode::NOT_FOUND,
+                render_not_found_page(hub.site_origin()),
+            );
+        }
+    };
+    let snap = hub.content_store().snapshot();
+    match lang {
+        ArticleLang::En => {
+            if snap
+                .find_published_article_lang(&valid_slug, ArticleLang::En)
+                .is_some()
+            {
+                permanent_redirect_response(&format!("/articles/{valid_slug}"))
+            } else {
+                editorial_html_response(
+                    StatusCode::NOT_FOUND,
+                    render_not_found_page(hub.site_origin()),
+                )
+            }
+        }
+        ArticleLang::Th => match snap.find_published_article_lang(&valid_slug, ArticleLang::Th) {
+            Some(article) => {
+                let html = render_article_detail(&snap, article, hub.site_origin());
+                editorial_html_response(StatusCode::OK, html)
+            }
+            None => editorial_html_response(
+                StatusCode::NOT_FOUND,
+                render_not_found_page(hub.site_origin()),
+            ),
+        },
     }
 }
 
@@ -183,7 +247,7 @@ pub async fn rss_handler(State(hub): State<Arc<ControlHub>>) -> Response {
     )
 }
 
-/// `GET /assets/editorial-v7.css`
+/// `GET /assets/editorial-v8.css`
 pub async fn editorial_css_handler() -> Response {
     let mut resp = (StatusCode::OK, EDITORIAL_CSS).into_response();
     let headers = resp.headers_mut();
@@ -233,10 +297,12 @@ pub async fn studio_js_handler() -> Response {
 
 /// Builds a `308 Permanent Redirect` response with full editorial security headers.
 #[must_use]
-pub fn permanent_redirect_response(location: &'static str) -> Response {
+pub fn permanent_redirect_response(location: &str) -> Response {
     let mut resp = (StatusCode::PERMANENT_REDIRECT, "").into_response();
     let headers = resp.headers_mut();
-    headers.insert(header::LOCATION, HeaderValue::from_static(location));
+    if let Ok(val) = HeaderValue::from_str(location) {
+        headers.insert(header::LOCATION, val);
+    }
     headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     apply_route_security_headers(headers, EDITORIAL_CSP);
     resp

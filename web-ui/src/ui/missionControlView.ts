@@ -220,17 +220,33 @@ export class MissionControlView {
   private bindEvents(): void {
     this.btnReconnect.addEventListener("click", () => this.actions.reconnect());
 
+    const syncTabUrl = (tabParam: string | null): void => {
+      if (typeof window === "undefined" || !window.history?.replaceState) {
+        return;
+      }
+      const nextUrl = tabParam ? `/lab?tab=${tabParam}` : "/lab";
+      try {
+        window.history.replaceState(null, "", nextUrl);
+      } catch {
+        // Ignore restricted history environments
+      }
+    };
+
     const selectLoadTab = (): void => {
+      syncTabUrl(null);
       this.actions.dispatch({ type: "select_tab", tab: "load_arena" });
     };
     const selectSympathyTab = (): void => {
+      syncTabUrl("sympathy");
       this.sympathyView.invalidateCanvases();
       this.actions.dispatch({ type: "select_tab", tab: "sympathy_lab" });
     };
     const selectWalTab = (): void => {
+      syncTabUrl("wal");
       this.actions.dispatch({ type: "select_tab", tab: "binary_wal" });
     };
     const selectRaftTab = (): void => {
+      syncTabUrl("raft");
       this.raftView.invalidateCanvas();
       this.actions.dispatch({ type: "select_tab", tab: "raft_chaos" });
     };
@@ -413,6 +429,13 @@ export class MissionControlView {
     this.panelSympathyLab.hidden = !isSympathy;
     this.panelBinaryWal.hidden = !isWal;
     this.panelRaftChaos.hidden = !isRaft;
+
+    // Show the shared CPU benchmark queue banner on Load Arena & Sympathy Lab,
+    // or whenever a CPU benchmark is actively running/queued on any tab.
+    const queueBusy =
+      state.queueStatus !== null &&
+      (state.queueStatus.active_job_id !== null || state.queueStatus.queued_count > 0);
+    this.queueBanner.hidden = (isWal || isRaft) && !queueBusy;
   }
 
   private renderHud(state: MissionControlState): void {

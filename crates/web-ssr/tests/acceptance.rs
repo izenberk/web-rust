@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use content_store::{ArticleDraftInput, ContentStore};
+use content_store::{ArticleDraftInput, ArticleLang, ContentStore};
 use web_ssr::{
     AdminEditorForm, AdminEditorMode, DEFAULT_SITE_ORIGIN, EDITORIAL_CSS, EDITORIAL_CSS_PATH,
     STUDIO_JS, STUDIO_JS_PATH, default_arlog_variations, render_about, render_admin_editor,
@@ -32,9 +32,17 @@ fn editorial_pages_contain_zero_lab_hud_or_ws_and_valid_seo() {
     let snap = store.snapshot();
 
     let home = render_home(&snap, DEFAULT_SITE_ORIGIN);
-    let articles = render_articles_index(&snap, None, DEFAULT_SITE_ORIGIN);
+    let articles = render_articles_index(&snap, None, None, DEFAULT_SITE_ORIGIN);
     let tools = render_tools_index(&snap, DEFAULT_SITE_ORIGIN);
     let about = render_about(&snap, DEFAULT_SITE_ORIGIN);
+
+    assert!(
+        home.contains("01 Load Arena")
+            && home.contains("02 Sympathy Lab")
+            && home.contains("03 Binary WAL")
+            && home.contains("04 Raft Chaos"),
+        "Home featured Lab card must showcase all 4 live labs"
+    );
 
     assert!(
         !home.contains("Download arlog"),
@@ -158,6 +166,7 @@ fn drafts_excluded_from_public_feeds_and_titles_auto_escaped() {
     store
         .create_article(ArticleDraftInput {
             slug: "hidden-draft".to_owned(),
+            lang: ArticleLang::En,
             title: "Hidden <script>Draft</script>".to_owned(),
             summary: "Should never appear in sitemap or RSS.".to_owned(),
             tags: vec!["secret".to_owned()],
@@ -169,6 +178,7 @@ fn drafts_excluded_from_public_feeds_and_titles_auto_escaped() {
     store
         .create_article(ArticleDraftInput {
             slug: "escaped-title".to_owned(),
+            lang: ArticleLang::En,
             title: "Rust <T> & \"Zero-Copy\"".to_owned(),
             summary: "Safe escaping <check>.".to_owned(),
             tags: vec!["rust".to_owned()],
@@ -194,9 +204,66 @@ fn drafts_excluded_from_public_feeds_and_titles_auto_escaped() {
     let art = snap
         .find_published_article("escaped-title")
         .expect("published article exists");
-    let detail = render_article_detail(art, DEFAULT_SITE_ORIGIN);
+    let detail = render_article_detail(&snap, art, DEFAULT_SITE_ORIGIN);
     assert!(detail.contains("Rust &lt;T&gt; &amp; &quot;Zero-Copy&quot;"));
     assert!(detail.contains("Launch Preset in Lab"));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn bilingual_lab_guides_render_switcher_hreflang_and_deduped_index() {
+    let (dir, store) = temp_store("bilingual-ssr");
+    let snap = store.snapshot();
+
+    let en = snap
+        .find_published_article_lang("lab-04-raft-chaos", ArticleLang::En)
+        .expect("lab-04 en exists");
+    let th = snap
+        .find_published_article_lang("lab-04-raft-chaos", ArticleLang::Th)
+        .expect("lab-04 th exists");
+
+    let en_html = render_article_detail(&snap, en, DEFAULT_SITE_ORIGIN);
+    let th_html = render_article_detail(&snap, th, DEFAULT_SITE_ORIGIN);
+
+    assert!(en_html.contains("<html lang=\"en\">"));
+    assert!(
+        en_html.contains(
+            "hreflang=\"th\" href=\"https://izenberk.com/articles/lab-04-raft-chaos/th\""
+        )
+    );
+    assert!(en_html.contains("href=\"/articles/lab-04-raft-chaos/th\""));
+    assert!(en_html.contains("/lab?tab=raft"));
+
+    assert!(th_html.contains("<html lang=\"th\">"));
+    assert!(
+        th_html
+            .contains("hreflang=\"en\" href=\"https://izenberk.com/articles/lab-04-raft-chaos\"")
+    );
+    assert!(
+        th_html.contains(
+            "rel=\"canonical\" href=\"https://izenberk.com/articles/lab-04-raft-chaos/th\""
+        )
+    );
+    assert!(th_html.contains("href=\"/articles/lab-04-raft-chaos\""));
+
+    let idx_all = render_articles_index(&snap, None, None, DEFAULT_SITE_ORIGIN);
+    assert!(idx_all.contains("EN · ไทย"));
+    assert_eq!(
+        idx_all
+            .matches("href=\"/articles/lab-04-raft-chaos\"")
+            .count(),
+        1,
+        "bilingual article must appear once on /articles index"
+    );
+
+    let idx_th = render_articles_index(&snap, None, Some(ArticleLang::Th), DEFAULT_SITE_ORIGIN);
+    assert!(idx_th.contains("<html lang=\"th\">"));
+    assert!(idx_th.contains("href=\"/articles/lab-04-raft-chaos/th\""));
+
+    let sitemap = render_sitemap_xml(&snap, DEFAULT_SITE_ORIGIN);
+    assert!(sitemap.contains("<loc>https://izenberk.com/articles/lab-04-raft-chaos</loc>"));
+    assert!(sitemap.contains("<loc>https://izenberk.com/articles/lab-04-raft-chaos/th</loc>"));
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -224,7 +291,11 @@ fn admin_studio_blocks_implicit_enter_submit_and_supports_notion_obsidian_enter_
 
 #[test]
 fn editorial_css_implements_responsive_pc_tablet_mobile_article_layout() {
-    assert_eq!(EDITORIAL_CSS_PATH, "/assets/editorial-v7.css");
+    assert_eq!(EDITORIAL_CSS_PATH, "/assets/editorial-v8.css");
+    assert!(
+        EDITORIAL_CSS.contains(".lang-switch"),
+        "editorial CSS must style the bilingual EN/TH article switcher"
+    );
     assert!(
         EDITORIAL_CSS.contains(".skill-preview-card"),
         "editorial CSS must style collapsible SKILL.md preview disclosures"
@@ -259,4 +330,112 @@ fn editorial_css_implements_responsive_pc_tablet_mobile_article_layout() {
             && EDITORIAL_CSS.contains("@media (max-width: 480px)"),
         "mobile breakpoints must tighten editorial container padding to match /lab"
     );
+}
+
+#[test]
+fn redteam_thai_only_partial_draft_and_th_only_tag_filter_oracles() {
+    let (dir, store) = temp_store("rt-bilingual-edges");
+
+    // 1. Thai-only published article
+    store
+        .create_article(ArticleDraftInput {
+            slug: "thai-only-story".to_owned(),
+            lang: ArticleLang::Th,
+            title: "บทความภาษาไทยล้วน".to_owned(),
+            summary: "มีเฉพาะภาษาไทย".to_owned(),
+            tags: vec!["thai-only".to_owned()],
+            lab_preset_url: None,
+            published: true,
+            raw_markdown: "## เนื้อหา\n\nภาษาไทยล้วน".to_owned(),
+        })
+        .expect("create thai-only");
+
+    // 2. Bilingual slug with EN published (`rust`) and TH draft (`secret-th-tag`)
+    store
+        .create_article(ArticleDraftInput {
+            slug: "partial-draft".to_owned(),
+            lang: ArticleLang::En,
+            title: "Published EN".to_owned(),
+            summary: "Public".to_owned(),
+            tags: vec!["rust".to_owned()],
+            lab_preset_url: None,
+            published: true,
+            raw_markdown: "Public EN".to_owned(),
+        })
+        .expect("create en");
+    store
+        .create_article(ArticleDraftInput {
+            slug: "partial-draft".to_owned(),
+            lang: ArticleLang::Th,
+            title: "Draft TH".to_owned(),
+            summary: "Hidden TH".to_owned(),
+            tags: vec!["secret-th-tag".to_owned()],
+            lab_preset_url: None,
+            published: false,
+            raw_markdown: "Hidden TH".to_owned(),
+        })
+        .expect("create th draft");
+
+    // 3. Bilingual slug where TH has an extra tag `thai-special` not on EN
+    store
+        .create_article(ArticleDraftInput {
+            slug: "extra-th-tag".to_owned(),
+            lang: ArticleLang::En,
+            title: "Extra Tag EN".to_owned(),
+            summary: "EN".to_owned(),
+            tags: vec!["rust".to_owned()],
+            lab_preset_url: None,
+            published: true,
+            raw_markdown: "EN".to_owned(),
+        })
+        .expect("create extra en");
+    store
+        .create_article(ArticleDraftInput {
+            slug: "extra-th-tag".to_owned(),
+            lang: ArticleLang::Th,
+            title: "Extra Tag TH".to_owned(),
+            summary: "TH".to_owned(),
+            tags: vec!["rust".to_owned(), "thai-special".to_owned()],
+            lab_preset_url: None,
+            published: true,
+            raw_markdown: "TH".to_owned(),
+        })
+        .expect("create extra th");
+
+    let snap = store.snapshot();
+
+    // Thai-only canonical URL is /articles/thai-only-story (no duplicate /th in sitemap)
+    let th_only = snap
+        .find_published_article("thai-only-story")
+        .expect("thai-only found");
+    let th_only_html = render_article_detail(&snap, th_only, DEFAULT_SITE_ORIGIN);
+    assert!(th_only_html.contains("<html lang=\"th\">"));
+    assert!(
+        th_only_html
+            .contains("rel=\"canonical\" href=\"https://izenberk.com/articles/thai-only-story\"")
+    );
+    assert!(
+        !th_only_html.contains("lang-switch"),
+        "no switcher when only 1 lang exists"
+    );
+    let sitemap = render_sitemap_xml(&snap, DEFAULT_SITE_ORIGIN);
+    assert!(sitemap.contains("<loc>https://izenberk.com/articles/thai-only-story</loc>"));
+    assert!(!sitemap.contains("/articles/thai-only-story/th"));
+
+    // Partial draft leaks zero draft switcher/hreflang/sitemap/rss
+    let partial_en = snap
+        .find_published_article("partial-draft")
+        .expect("partial en found");
+    let partial_html = render_article_detail(&snap, partial_en, DEFAULT_SITE_ORIGIN);
+    assert!(!partial_html.contains("hreflang=\"th\""));
+    assert!(!partial_html.contains("/articles/partial-draft/th"));
+    assert!(!sitemap.contains("/articles/partial-draft/th"));
+    assert!(!snap.all_tags.iter().any(|t| t == "secret-th-tag"));
+
+    // Clicking #thai-special pill on /articles (active_lang=None) surfaces the TH translation!
+    let idx_special = render_articles_index(&snap, Some("thai-special"), None, DEFAULT_SITE_ORIGIN);
+    assert!(idx_special.contains("Extra Tag TH"));
+    assert!(idx_special.contains("/articles/extra-th-tag/th"));
+
+    let _ = fs::remove_dir_all(&dir);
 }

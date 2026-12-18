@@ -9,6 +9,10 @@ pub enum ContentError {
     #[error("invalid slug: must be 1..=80 lowercase ASCII alphanumeric chars with single hyphens")]
     InvalidSlug,
 
+    /// Language code is outside the supported closed allowlist (`en` | `th`).
+    #[error("invalid article language: must be 'en' or 'th'")]
+    InvalidLang,
+
     /// Title is empty or exceeds `MAX_TITLE_CHARS`.
     #[error("invalid title: must be 1..=160 characters without control characters")]
     InvalidTitle,

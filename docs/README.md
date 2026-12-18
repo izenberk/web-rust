@@ -36,6 +36,7 @@ Plain-language Thai guides explaining each interactive `/lab` module while prese
 | [05-sympathy-lab.md](briefs/05-sympathy-lab.md) | Module 02 — Mechanical Sympathy Lab |
 | [06-binary-wal.md](briefs/06-binary-wal.md) | Module 03 — Custom Binary WAL & Storage Inspector |
 | [07-raft-chaos.md](briefs/07-raft-chaos.md) | Module 04 — Consensus & Chaos in a Box (5-Node Raft) |
+| [08-bilingual-articles-and-lab-guides.md](briefs/08-bilingual-articles-and-lab-guides.md) | Bilingual (`EN`/`TH`) article versioning, additive VPS seeding, 4 Lab Guides & Home/Lab UI sync |
 
 ---
 
@@ -55,6 +56,7 @@ Authoritative `LOCKED` contracts governing the live codebase:
 | [20-sympathy-lab.md](specs/20-sympathy-lab.md) | `crates/lab-sympathy` — Module 02 Mechanical Sympathy (`32 MiB` fixed arena) |
 | [21-binary-wal.md](specs/21-binary-wal.md) | `crates/lab-storage` — Module 03 Binary WAL, CRC32, Bloom filter & isolated replay |
 | [22-raft-chaos.md](specs/22-raft-chaos.md) | `crates/lab-consensus` — Module 04 5-Node Raft simulator & deterministic seed replay |
+| [23-bilingual-articles-and-lab-guides.md](specs/23-bilingual-articles-and-lab-guides.md) | `crates/content-store`, `crates/web-ssr`, `crates/server-control`, `web-ui/` — Bilingual `EN`/`TH` articles, `.seeded-manifest` & Lab Guides |
 
 ---
 
