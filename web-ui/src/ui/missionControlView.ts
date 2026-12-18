@@ -1,6 +1,7 @@
 import type { LoadBenchmarkMode } from "../generated/protocol/LoadBenchmarkMode";
 import type { LoadJobRequest } from "../generated/protocol/LoadJobRequest";
 import type { LoadRunSummary } from "../generated/protocol/LoadRunSummary";
+import type { SympathyJobRequest } from "../generated/protocol/SympathyJobRequest";
 import {
   drawAbComparisonChart,
   drawLatencyTrend,
@@ -29,10 +30,12 @@ import {
   type StoreEvent,
   type TraceFilterLevel,
 } from "../state/store";
+import { SympathyLabView } from "./sympathyView";
 
 export interface ViewActions {
   readonly dispatch: (event: StoreEvent) => void;
   readonly submitJob: (req: LoadJobRequest) => void;
+  readonly submitSympathyJob: (req: SympathyJobRequest) => void;
   readonly cancelJob: (jobId: number) => void;
   readonly reconnect: () => void;
 }
@@ -81,10 +84,15 @@ export class MissionControlView {
   private readonly canvasHudAlloc = requireEl<HTMLCanvasElement>("canvas-hud-alloc");
   private readonly btnReconnect = requireEl<HTMLButtonElement>("btn-reconnect");
 
-  // Stage & sequence metadata
+  // Stage & module tabs
   private readonly stageMain = requireEl<HTMLElement>("stage-main");
+  private readonly tabLoadArena = requireEl<HTMLButtonElement>("mod-load-arena");
+  private readonly tabSympathyLab = requireEl<HTMLButtonElement>("mod-sympathy-lab");
+  private readonly panelLoadArena = requireEl<HTMLElement>("panel-load-arena");
+  private readonly panelSympathyLab = requireEl<HTMLElement>("panel-sympathy-lab");
   private readonly navSeqMeta = requireEl<HTMLElement>("nav-seq-meta");
   private readonly globalNotice = requireEl<HTMLElement>("global-notice");
+  private readonly sympathyView: SympathyLabView;
 
   // Queue & form
   private readonly queueBanner = requireEl<HTMLElement>("queue-banner");
@@ -139,6 +147,7 @@ export class MissionControlView {
 
   constructor(actions: ViewActions) {
     this.actions = actions;
+    this.sympathyView = new SympathyLabView(actions.submitSympathyJob);
     this.bindEvents();
   }
 
@@ -158,6 +167,10 @@ export class MissionControlView {
     this.formError.hidden = true;
   }
 
+  public applySympathyPreset(req: SympathyJobRequest): void {
+    this.sympathyView.applyPreset(req);
+  }
+
   scheduleRender(state: MissionControlState): void {
     this.latestState = state;
     if (this.rafScheduled) {
@@ -174,6 +187,32 @@ export class MissionControlView {
 
   private bindEvents(): void {
     this.btnReconnect.addEventListener("click", () => this.actions.reconnect());
+
+    const selectLoadTab = (): void => {
+      this.actions.dispatch({ type: "select_tab", tab: "load_arena" });
+    };
+    const selectSympathyTab = (): void => {
+      this.sympathyView.invalidateCanvases();
+      this.actions.dispatch({ type: "select_tab", tab: "sympathy_lab" });
+    };
+    this.tabLoadArena.addEventListener("click", selectLoadTab);
+    this.tabSympathyLab.addEventListener("click", selectSympathyTab);
+
+    // Accessible ARIA tablist ArrowLeft / ArrowRight keyboard navigation
+    const handleTabKeyDown = (ev: KeyboardEvent): void => {
+      if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
+        ev.preventDefault();
+        if (document.activeElement === this.tabLoadArena) {
+          this.tabSympathyLab.focus();
+          selectSympathyTab();
+        } else {
+          this.tabLoadArena.focus();
+          selectLoadTab();
+        }
+      }
+    };
+    this.tabLoadArena.addEventListener("keydown", handleTabKeyDown);
+    this.tabSympathyLab.addEventListener("keydown", handleTabKeyDown);
 
     this.btnCancelJob.addEventListener("click", () => {
       const q = this.latestState?.queueStatus;
@@ -274,6 +313,7 @@ export class MissionControlView {
     }
 
     const handleViewportResize = (): void => {
+      this.sympathyView.invalidateCanvases();
       if (this.latestState) {
         this.scheduleRender(this.latestState);
       }
@@ -284,6 +324,7 @@ export class MissionControlView {
 
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver(() => {
+        this.sympathyView.invalidateCanvases();
         if (this.latestState) {
           this.scheduleRender(this.latestState);
         }
@@ -295,8 +336,20 @@ export class MissionControlView {
   private renderNow(state: MissionControlState): void {
     this.renderHud(state);
     this.renderNotice(state);
+    this.renderActiveTab(state);
     this.renderLoadArena(state);
+    if (state.activeTab === "sympathy_lab") {
+      this.sympathyView.render(state);
+    }
     this.renderTraceDrawer(state);
+  }
+
+  private renderActiveTab(state: MissionControlState): void {
+    const isSympathy = state.activeTab === "sympathy_lab";
+    this.tabLoadArena.setAttribute("aria-selected", String(!isSympathy));
+    this.tabSympathyLab.setAttribute("aria-selected", String(isSympathy));
+    this.panelLoadArena.hidden = isSympathy;
+    this.panelSympathyLab.hidden = !isSympathy;
   }
 
   private renderHud(state: MissionControlState): void {

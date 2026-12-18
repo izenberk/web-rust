@@ -1,6 +1,7 @@
 import type { LoadBenchmarkMode } from "./generated/protocol/LoadBenchmarkMode";
 import type { LoadJobRequest } from "./generated/protocol/LoadJobRequest";
-import { validateLoadJobRequest } from "./protocol/codec";
+import type { SympathyJobRequest } from "./generated/protocol/SympathyJobRequest";
+import { validateLoadJobRequest, validateSympathyJobRequest } from "./protocol/codec";
 import type { ActiveTab, DocsSection } from "./state/store";
 
 export interface ResolvedRoute {
@@ -11,6 +12,12 @@ export interface ResolvedRoute {
 export type LabPresetParseResult =
   | { readonly kind: "none" }
   | { readonly kind: "valid"; readonly request: LoadJobRequest }
+  | { readonly kind: "invalid"; readonly detail: string };
+
+export type SympathyDeepLinkResult =
+  | { readonly kind: "none" }
+  | { readonly kind: "tab_only" }
+  | { readonly kind: "valid"; readonly request: SympathyJobRequest }
   | { readonly kind: "invalid"; readonly detail: string };
 
 const ALLOWED_MODES: ReadonlySet<string> = new Set<LoadBenchmarkMode>([
@@ -64,7 +71,7 @@ export function routeToPathname(tab: ActiveTab, docsSection: DocsSection): strin
           return "/docs/mission-control";
       }
     case "load_arena":
-      return "/lab";
+    case "sympathy_lab":
     case "overview":
       return "/lab";
   }
@@ -103,6 +110,64 @@ export function parseLabPresetQuery(search: string): LabPresetParseResult {
   const checked = validateLoadJobRequest(candidate);
   if (!checked.ok) {
     return { kind: "invalid", detail: `Ignored invalid lab preset: ${checked.error.detail}` };
+  }
+  return { kind: "valid", request: checked.value };
+}
+
+/**
+ * Parses optional `/lab?tab=sympathy&mode=false_sharing|aos_vs_soa&...` deep-link URLs,
+ * validating every parameter strictly against Sympathy protocol bounds.
+ */
+export function parseSympathyDeepLink(search: string): SympathyDeepLinkResult {
+  const params = new URLSearchParams(search);
+  const rawTab = params.get("tab")?.trim().toLowerCase() ?? "";
+  const rawMode = params.get("mode")?.trim().toLowerCase() ?? "";
+  const wantsSympathy =
+    rawTab === "sympathy" ||
+    rawTab === "sympathy_lab" ||
+    rawMode === "false_sharing" ||
+    rawMode === "aos_vs_soa";
+
+  if (!wantsSympathy) {
+    return { kind: "none" };
+  }
+
+  const rawThreads = params.get("threads");
+  const rawIters = params.get("iterations") ?? params.get("iterations_per_thread");
+  const rawEntities = params.get("entities") ?? params.get("entity_count");
+  const rawPasses = params.get("passes");
+
+  if (!rawMode && !rawThreads && !rawIters && !rawEntities && !rawPasses) {
+    return { kind: "tab_only" };
+  }
+
+  const resolvedMode = rawMode || (rawEntities || rawPasses ? "aos_vs_soa" : "false_sharing");
+  let candidate: SympathyJobRequest;
+  if (resolvedMode === "false_sharing") {
+    candidate = {
+      mode: "false_sharing",
+      threads: rawThreads ? Number(rawThreads) : 4,
+      iterations_per_thread: rawIters ? Number(rawIters) : 10_000_000,
+    };
+  } else if (resolvedMode === "aos_vs_soa") {
+    candidate = {
+      mode: "aos_vs_soa",
+      entity_count: rawEntities ? Number(rawEntities) : 262_144,
+      passes: rawPasses ? Number(rawPasses) : 4,
+    };
+  } else {
+    return {
+      kind: "invalid",
+      detail: `Ignored unsupported Sympathy mode '${resolvedMode.slice(0, 40)}'.`,
+    };
+  }
+
+  const checked = validateSympathyJobRequest(candidate);
+  if (!checked.ok) {
+    return {
+      kind: "invalid",
+      detail: `Ignored invalid Sympathy preset: ${checked.error.detail}`,
+    };
   }
   return { kind: "valid", request: checked.value };
 }

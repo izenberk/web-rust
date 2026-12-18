@@ -4,10 +4,12 @@ import type { LoadRunSummary } from "./LoadRunSummary";
 import type { ProtocolErrorFrame } from "./ProtocolErrorFrame";
 import type { QueueStatusSnapshot } from "./QueueStatusSnapshot";
 import type { RejectionCode } from "./RejectionCode";
+import type { SympathyProgressTick } from "./SympathyProgressTick";
+import type { SympathyRunSummary } from "./SympathyRunSummary";
 import type { TelemetrySnapshot } from "./TelemetrySnapshot";
 import type { TraceLogEvent } from "./TraceLogEvent";
 
 /**
  * Server-emitted Phase 1 messages.
  */
-export type ServerMessage = { "type": "pong", "payload": { client_ts_ms: number, server_ts_ms: number, } } | { "type": "telemetry_tick", "payload": TelemetrySnapshot } | { "type": "queue_status", "payload": QueueStatusSnapshot } | { "type": "job_accepted", "payload": { job_id: number, queue_position: number, } } | { "type": "job_cancelled", "payload": { job_id: number, } } | { "type": "job_rejected", "payload": { code: RejectionCode, retry_after_ms: number | null, } } | { "type": "load_progress", "payload": LoadProgressTick } | { "type": "load_completed", "payload": LoadRunSummary } | { "type": "trace_event", "payload": TraceLogEvent } | { "type": "server_error", "payload": ProtocolErrorFrame };
+export type ServerMessage = { "type": "pong", "payload": { client_ts_ms: number, server_ts_ms: number, } } | { "type": "telemetry_tick", "payload": TelemetrySnapshot } | { "type": "queue_status", "payload": QueueStatusSnapshot } | { "type": "job_accepted", "payload": { job_id: number, queue_position: number, } } | { "type": "job_cancelled", "payload": { job_id: number, } } | { "type": "job_rejected", "payload": { code: RejectionCode, retry_after_ms: number | null, } } | { "type": "load_progress", "payload": LoadProgressTick } | { "type": "load_completed", "payload": LoadRunSummary } | { "type": "sympathy_progress", "payload": SympathyProgressTick } | { "type": "sympathy_completed", "payload": SympathyRunSummary } | { "type": "trace_event", "payload": TraceLogEvent } | { "type": "server_error", "payload": ProtocolErrorFrame };

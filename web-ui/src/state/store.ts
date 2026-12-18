@@ -3,10 +3,16 @@ import type { LoadRunSummary } from "../generated/protocol/LoadRunSummary";
 import type { QueueStatusSnapshot } from "../generated/protocol/QueueStatusSnapshot";
 import type { RejectionCode } from "../generated/protocol/RejectionCode";
 import type { ServerEnvelope } from "../generated/protocol/ServerEnvelope";
+import type { SympathyProgressTick } from "../generated/protocol/SympathyProgressTick";
+import type { SympathyRunSummary } from "../generated/protocol/SympathyRunSummary";
 import type { TelemetrySnapshot } from "../generated/protocol/TelemetrySnapshot";
 import type { TraceLevel } from "../generated/protocol/TraceLevel";
 import type { TraceLogEvent } from "../generated/protocol/TraceLogEvent";
-import { formatModeShort } from "../charts/scale";
+import {
+  formatModeShort,
+  formatSpeedupX100,
+  formatSympathyModeShort,
+} from "../charts/scale";
 import { RingBuffer } from "./ringBuffer";
 
 export const TELEMETRY_HISTORY_CAP = 300; // 30 s @ 10 Hz
@@ -19,7 +25,7 @@ export const RECONNECT_MAX_MS = 10_000;
 export const RECONNECT_JITTER_MS = 250;
 export const PING_INTERVAL_MS = 2_000;
 
-export type ActiveTab = "overview" | "load_arena" | "arlog" | "docs";
+export type ActiveTab = "overview" | "load_arena" | "sympathy_lab" | "arlog" | "docs";
 export type DocsSection = "arlog" | "skills" | "mission_control";
 export type TraceFilterLevel = "all" | TraceLevel;
 
@@ -47,6 +53,11 @@ export interface LoadRunEntry {
   readonly summary: LoadRunSummary;
 }
 
+export interface SympathyRunEntry {
+  readonly runKey: number;
+  readonly summary: SympathyRunSummary;
+}
+
 export interface MissionControlState {
   readonly activeTab: ActiveTab;
   readonly docsSection: DocsSection;
@@ -68,6 +79,10 @@ export interface MissionControlState {
   readonly slotB: LoadRunEntry | null;
   readonly slotAAutoFill: boolean;
   readonly slotBAutoFill: boolean;
+  readonly sympathyProgress: SympathyProgressTick | null;
+  readonly latestSympathy: SympathyRunSummary;
+  readonly sympathyIsBaseline: boolean;
+  readonly sympathyHistory: RingBuffer<SympathyRunEntry>;
   readonly traces: RingBuffer<TraceLogEvent>;
   readonly traceFilter: TraceFilterLevel;
   readonly tracePaused: boolean;
@@ -153,11 +168,48 @@ export const DEFAULT_SLOT_A_BASELINE: LoadRunEntry = {
   },
 };
 
+/**
+ * Deterministic VPS baseline shown on initial `02 Sympathy Lab` load so visitors and zero-JS
+ * crawlers immediately see real hardware-grounded reference metrics instead of `--` placeholders.
+ */
+export const DEFAULT_SYMPATHY_BASELINE: SympathyRunSummary = {
+  job_id: 0,
+  mode: "false_sharing",
+  effective_threads: 4,
+  host_available_parallelism: 2,
+  elapsed_ms: 420,
+  terminated_reason: "completed",
+  baseline: {
+    elapsed_us: 342_000,
+    total_ops: 40_000_000,
+    ops_per_sec: 116_959_064,
+    ns_per_op_x100: 855,
+    bytes_processed: 2_560_000_000,
+    cache_line_util_pct: 25,
+    checksum: 40_000_000,
+    terminated_reason: "completed",
+  },
+  optimized: {
+    elapsed_us: 78_000,
+    total_ops: 40_000_000,
+    ops_per_sec: 512_820_512,
+    ns_per_op_x100: 195,
+    bytes_processed: 2_560_000_000,
+    cache_line_util_pct: 100,
+    checksum: 40_000_000,
+    terminated_reason: "completed",
+  },
+  speedup_x100: 438,
+  alloc_bytes_delta: 0,
+  alloc_count_delta: 0,
+};
+
 export function createInitialState(initialRoute?: {
   readonly tab: ActiveTab;
   readonly docsSection: DocsSection;
   readonly traceDrawerOpen?: boolean;
   readonly initialSlotA?: LoadRunEntry | null;
+  readonly initialSympathy?: SympathyRunSummary;
 }): MissionControlState {
   const slotA = initialRoute?.initialSlotA ?? null;
   return {
@@ -181,6 +233,10 @@ export function createInitialState(initialRoute?: {
     slotB: null,
     slotAAutoFill: slotA === null,
     slotBAutoFill: true,
+    sympathyProgress: null,
+    latestSympathy: initialRoute?.initialSympathy ?? DEFAULT_SYMPATHY_BASELINE,
+    sympathyIsBaseline: true,
+    sympathyHistory: new RingBuffer<SympathyRunEntry>(RUN_HISTORY_CAP),
     traces: new RingBuffer<TraceLogEvent>(TRACE_BUFFER_CAP),
     traceFilter: "all",
     tracePaused: false,
@@ -267,7 +323,11 @@ export function deriveQueueBanner(queue: QueueStatusSnapshot | null): QueueBanne
     };
   }
 
-  const modeStr = queue.active_mode ? formatModeShort(queue.active_mode) : "Idle";
+  const modeStr = queue.active_mode
+    ? formatModeShort(queue.active_mode)
+    : queue.active_sympathy_mode
+      ? formatSympathyModeShort(queue.active_sympathy_mode)
+      : "Idle";
   const viewersStr = `${queue.spectator_count} ${queue.spectator_count === 1 ? "viewer" : "viewers"}`;
   const queueDepthStr = `Queue ${queue.queued_count}/${queue.max_queue_depth}`;
 
@@ -301,8 +361,8 @@ export function deriveQueueBanner(queue: QueueStatusSnapshot | null): QueueBanne
 
   return {
     kind: "idle",
-    headline: "Load Arena Idle — Slot Open",
-    detail: `Submit a Contention or Serialization benchmark • ${queueDepthStr} • ${viewersStr}`,
+    headline: "Systems Lab Idle — Slot Open",
+    detail: `Submit a Load Arena or Sympathy Lab run • ${queueDepthStr} • ${viewersStr}`,
   };
 }
 
@@ -342,6 +402,7 @@ export function reduceState(state: MissionControlState, event: StoreEvent): Miss
         lastPendingPingMs: null,
         queueStatus: null,
         activeProgressJobId: null,
+        sympathyProgress: null,
       };
 
     case "ws_bad_frame":
@@ -458,11 +519,17 @@ export function reduceState(state: MissionControlState, event: StoreEvent): Miss
             latestTelemetry: msg.payload,
           };
 
-        case "queue_status":
+        case "queue_status": {
+          const clearSympathyProg =
+            msg.payload.active_sympathy_mode === null ||
+            (state.sympathyProgress !== null &&
+              msg.payload.active_job_id !== state.sympathyProgress.job_id);
           return {
             ...base,
             queueStatus: msg.payload,
+            sympathyProgress: clearSympathyProg ? null : state.sympathyProgress,
           };
+        }
 
         case "job_accepted": {
           const posText =
@@ -539,6 +606,43 @@ export function reduceState(state: MissionControlState, event: StoreEvent): Miss
             notice: {
               kind: summary.terminated_reason === "timeout_clamped" ? "warn" : "info",
               text: `Run #${summary.job_id} (${formatModeShort(summary.mode)}) finished in ${summary.elapsed_ms} ms${clampedSuffix}.`,
+            },
+          };
+        }
+
+        case "sympathy_progress": {
+          // Guard against stale late progress frames arriving for an already-completed job.
+          const alreadyDone = state.sympathyHistory
+            .toArray()
+            .some((entry) => entry.summary.job_id === msg.payload.job_id);
+          if (alreadyDone) {
+            return base;
+          }
+          return {
+            ...base,
+            sympathyProgress: msg.payload,
+          };
+        }
+
+        case "sympathy_completed": {
+          const summary = msg.payload;
+          state.sympathyHistory.push({ runKey: state.nextRunKey, summary });
+          const clampedSuffix =
+            summary.terminated_reason === "timeout_clamped"
+              ? " [TIME-BOUNDED]"
+              : summary.terminated_reason === "cancelled"
+                ? " [CANCELLED]"
+                : "";
+          return {
+            ...base,
+            nextRunKey: state.nextRunKey + 1,
+            sympathyProgress:
+              state.sympathyProgress?.job_id === summary.job_id ? null : state.sympathyProgress,
+            latestSympathy: summary,
+            sympathyIsBaseline: false,
+            notice: {
+              kind: summary.terminated_reason === "timeout_clamped" ? "warn" : "info",
+              text: `Run #${summary.job_id} (${formatSympathyModeShort(summary.mode)}) finished in ${summary.elapsed_ms} ms — ${formatSpeedupX100(summary.speedup_x100)}${clampedSuffix}.`,
             },
           };
         }

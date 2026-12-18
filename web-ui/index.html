@@ -143,6 +143,7 @@
               type="button"
               role="tab"
               class="module-tab"
+              aria-controls="panel-load-arena"
               aria-selected="true"
             >
               <span class="module-code mono">01</span>
@@ -150,10 +151,17 @@
               <span class="module-pill module-pill-live mono">LIVE</span>
             </button>
 
-            <button type="button" role="tab" class="module-tab module-tab-locked" aria-selected="false" disabled>
+            <button
+              id="mod-sympathy-lab"
+              type="button"
+              role="tab"
+              class="module-tab"
+              aria-controls="panel-sympathy-lab"
+              aria-selected="false"
+            >
               <span class="module-code mono">02</span>
               <span class="module-name">Sympathy Lab</span>
-              <span class="module-pill mono">P2</span>
+              <span class="module-pill module-pill-live mono">LIVE</span>
             </button>
 
             <button type="button" role="tab" class="module-tab module-tab-locked" aria-selected="false" disabled>
@@ -177,20 +185,21 @@
 
         <div id="global-notice" class="notice-bar" hidden role="status" aria-live="polite"></div>
 
+        <!-- SHARED MULTIPLAYER QUEUE & SPECTATOR STATUS BAR (Load Arena + Sympathy Lab) -->
+        <div id="queue-banner" class="queue-banner queue-idle">
+          <div class="queue-banner-text">
+            <div id="queue-headline" class="queue-headline">Systems Lab Idle — Slot Open</div>
+            <div id="queue-detail" class="queue-detail mono">Connecting to Control Plane...</div>
+          </div>
+          <div class="queue-banner-actions">
+            <button id="btn-cancel-job" type="button" class="btn btn-danger btn-sm" hidden>
+              Cancel Queued Job
+            </button>
+          </div>
+        </div>
+
         <!-- MODULE 01: INTERACTIVE LOAD ARENA -->
         <section id="panel-load-arena" class="arena-stack" role="tabpanel" aria-labelledby="mod-load-arena">
-          <!-- Multiplayer Queue & Spectator Status Bar -->
-          <div id="queue-banner" class="queue-banner queue-idle">
-            <div class="queue-banner-text">
-              <div id="queue-headline" class="queue-headline">Load Arena Idle — Slot Open</div>
-              <div id="queue-detail" class="queue-detail mono">Connecting to Control Plane...</div>
-            </div>
-            <div class="queue-banner-actions">
-              <button id="btn-cancel-job" type="button" class="btn btn-danger btn-sm" hidden>
-                Cancel Queued Job
-              </button>
-            </div>
-          </div>
 
           <!-- Top 2-Column Benchmark Deck -->
           <div class="arena-top-grid">
@@ -438,47 +447,272 @@
               </table>
             </div>
           </section>
+        </section>
 
-          <!-- Collapsible Live Structured Trace Drawer -->
-          <section id="trace-drawer" class="lab-card trace-drawer" aria-label="Live Structured Trace Drawer">
-            <div class="trace-header">
-              <div class="trace-header-left">
-                <button id="btn-toggle-drawer" type="button" class="btn btn-secondary btn-xs" aria-expanded="true">
-                  &#9662; Live Trace
-                </button>
-                <span id="trace-count" class="mono muted">0 / 200</span>
-                <span id="trace-paused-badge" class="term-badge term-warn mono" hidden>PAUSED</span>
+        <!-- MODULE 02: MECHANICAL SYMPATHY LAB -->
+        <section
+          id="panel-sympathy-lab"
+          class="arena-stack"
+          role="tabpanel"
+          aria-labelledby="mod-sympathy-lab"
+          hidden
+        >
+          <div class="arena-top-grid">
+            <!-- Sympathy Configuration Card -->
+            <form id="sympathy-job-form" class="lab-card control-card" novalidate>
+              <div class="card-header-row">
+                <div>
+                  <div class="card-kicker mono">64 B CACHE LINE &amp; MEMORY LAYOUT</div>
+                  <h2 class="card-title">Mechanical Sympathy</h2>
+                </div>
+                <span class="rate-chip mono">32 MiB Fixed Arena</span>
               </div>
 
-              <div class="trace-controls">
-                <div class="filter-group" role="group" aria-label="Trace Level Filter">
-                  <button
-                    type="button"
-                    class="btn btn-ghost btn-xs filter-btn filter-active"
-                    data-trace-filter="all"
-                    aria-pressed="true"
-                  >
-                    ALL
-                  </button>
-                  <button type="button" class="btn btn-ghost btn-xs filter-btn" data-trace-filter="info" aria-pressed="false">
-                    INFO
-                  </button>
-                  <button type="button" class="btn btn-ghost btn-xs filter-btn" data-trace-filter="warn" aria-pressed="false">
-                    WARN
-                  </button>
-                  <button type="button" class="btn btn-ghost btn-xs filter-btn" data-trace-filter="error" aria-pressed="false">
-                    ERROR
-                  </button>
+              <label class="field">
+                <span class="field-label mono">PAIRED A/B EXPERIMENT</span>
+                <select id="sympathy-mode" name="mode" class="input mono">
+                  <option value="false_sharing">False Sharing — Packed vs. #[repr(align(64))]</option>
+                  <option value="aos_vs_soa">Memory Layout — AoS Vec&lt;Entity&gt; vs. SoA Columns</option>
+                </select>
+              </label>
+
+              <div id="sympathy-fs-fields" class="field-row">
+                <label class="field">
+                  <span class="field-label mono">THREADS (2..8)</span>
+                  <input
+                    id="sympathy-threads"
+                    name="threads"
+                    type="number"
+                    min="2"
+                    max="8"
+                    step="1"
+                    value="4"
+                    class="input mono"
+                    required
+                  />
+                </label>
+
+                <label class="field">
+                  <span class="field-label mono">ITERS / THREAD (1M..50M)</span>
+                  <input
+                    id="sympathy-iters"
+                    name="iterations_per_thread"
+                    type="number"
+                    min="1000000"
+                    max="50000000"
+                    step="1000000"
+                    value="10000000"
+                    class="input mono"
+                    required
+                  />
+                </label>
+              </div>
+
+              <div id="sympathy-aos-fields" class="field-row" hidden>
+                <label class="field">
+                  <span class="field-label mono">ENTITIES (65536..262144)</span>
+                  <input
+                    id="sympathy-entities"
+                    name="entity_count"
+                    type="number"
+                    min="65536"
+                    max="262144"
+                    step="16384"
+                    value="262144"
+                    class="input mono"
+                    required
+                  />
+                </label>
+
+                <label class="field">
+                  <span class="field-label mono">SCAN PASSES (1..16)</span>
+                  <input
+                    id="sympathy-passes"
+                    name="passes"
+                    type="number"
+                    min="1"
+                    max="16"
+                    step="1"
+                    value="4"
+                    class="input mono"
+                    required
+                  />
+                </label>
+              </div>
+
+              <div class="preset-row" role="group" aria-label="Sympathy Presets">
+                <button type="button" class="btn btn-ghost btn-xs" data-sympathy-preset="quick">Quick</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-sympathy-preset="standard">Standard</button>
+                <button type="button" class="btn btn-ghost btn-xs" data-sympathy-preset="heavy">Heavy</button>
+              </div>
+
+              <div id="sympathy-form-error" class="form-error mono" hidden role="alert"></div>
+
+              <button id="btn-submit-sympathy" type="submit" class="btn btn-primary btn-block">
+                Run Paired A/B Showdown
+              </button>
+            </form>
+
+            <!-- 64 B Cache-Line Hardware Visualizer -->
+            <section class="lab-card chart-card" aria-label="64-Byte Cache Line Layout Visualizer">
+              <div class="card-header-row">
+                <div>
+                  <div class="card-kicker mono">HARDWARE MEMORY GEOMETRY</div>
+                  <h2 class="card-title">64-Byte Cache Line Visualizer</h2>
                 </div>
-                <button id="btn-trace-pause" type="button" class="btn btn-ghost btn-xs" aria-pressed="false">Pause</button>
-                <button id="btn-trace-clear" type="button" class="btn btn-ghost btn-xs">Clear</button>
+                <span id="sympathy-source-badge" class="term-badge term-ok mono">PRE-POPULATED BASELINE</span>
+              </div>
+
+              <div id="sympathy-progress-wrap" class="sympathy-progress-wrap" hidden>
+                <div id="sympathy-progress-label" class="sympathy-progress-label mono">Running...</div>
+                <div class="sympathy-progress-track">
+                  <div id="sympathy-progress-fill" class="sympathy-progress-fill"></div>
+                </div>
+              </div>
+
+              <canvas
+                id="canvas-sympathy-layout"
+                class="stage-canvas sympathy-layout-canvas"
+                width="640"
+                height="210"
+                aria-label="64-byte cache line and memory alignment diagram"
+              ></canvas>
+            </section>
+          </div>
+
+          <!-- Paired A/B Results & Speedup Deck -->
+          <section class="lab-card compare-card" aria-label="Sympathy Paired A/B Results">
+            <div class="card-header-row">
+              <div>
+                <div class="card-kicker mono">BACK-TO-BACK HARDWARE COMPARISON (ZERO-ALLOC HOT LOOP)</div>
+                <h2 class="card-title">Paired A/B Showdown Results</h2>
+              </div>
+              <span class="mono muted history-hint">2,250 ms fair cap / half · raw honest timings</span>
+            </div>
+
+            <div id="sympathy-host-advisory" class="notice-bar notice-warn" hidden role="status"></div>
+
+            <div class="compare-grid">
+              <div class="slot-card slot-a">
+                <div class="slot-header">
+                  <span class="slot-tag slot-tag-a mono">PHASE A · BASELINE</span>
+                  <span id="sympathy-baseline-badge" class="term-badge term-ok mono">OK</span>
+                </div>
+                <div id="sympathy-baseline-title" class="slot-title mono">
+                  PackedCounters (4 threads &rarr; 1 cache line)
+                </div>
+                <div id="sympathy-baseline-metrics" class="slot-metrics mono">
+                  8.55 ns/op · 116.96M/s · 342.00 ms · 2.38 GiB · line util 25%
+                </div>
+              </div>
+
+              <div class="slot-card slot-delta">
+                <div class="slot-header">
+                  <span class="slot-tag slot-tag-delta mono">MEASURED SPEEDUP</span>
+                </div>
+                <div id="sympathy-speedup-value" class="slot-title mono">4.38x faster</div>
+                <div id="sympathy-speedup-detail" class="slot-metrics mono">
+                  False Sharing (Packed vs. 64 B Padded) · hot-loop alloc &Delta; 0 B (0 allocs) · 4 workers / 2 host cores
+                </div>
+              </div>
+
+              <div class="slot-card slot-b">
+                <div class="slot-header">
+                  <span class="slot-tag slot-tag-b mono">PHASE B · OPTIMIZED</span>
+                  <span id="sympathy-optimized-badge" class="term-badge term-ok mono">OK</span>
+                </div>
+                <div id="sympathy-optimized-title" class="slot-title mono">
+                  PaddedCounters (4 isolated 64 B lines)
+                </div>
+                <div id="sympathy-optimized-metrics" class="slot-metrics mono">
+                  1.95 ns/op · 512.82M/s · 78.00 ms · 2.38 GiB · line util 100%
+                </div>
               </div>
             </div>
 
-            <div id="trace-body" class="trace-body mono" role="log" aria-live="off">
-              <div class="trace-empty">Waiting for server TraceEvent frames...</div>
+            <canvas
+              id="canvas-sympathy-speedup"
+              class="stage-canvas sympathy-speedup-canvas"
+              width="640"
+              height="148"
+              aria-label="Baseline versus optimized cost per operation bar chart"
+            ></canvas>
+          </section>
+
+          <!-- Sympathy Session History -->
+          <section class="lab-card history-card" aria-label="Recent Sympathy Lab Runs">
+            <div class="card-header-row">
+              <div>
+                <div class="card-kicker mono">SESSION TELEMETRY LOG</div>
+                <h2 id="sympathy-history-title" class="card-title">Completed Sympathy Runs (Last 20)</h2>
+              </div>
+              <span class="mono muted history-hint">Paired A/B runs streamed to all spectators</span>
+            </div>
+            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="sympathy-history-title">
+              <table class="data-table mono">
+                <thead>
+                  <tr>
+                    <th scope="col">Job</th>
+                    <th scope="col">Experiment</th>
+                    <th scope="col">Status</th>
+                    <th scope="col">Elapsed</th>
+                    <th scope="col">Baseline</th>
+                    <th scope="col">Optimized</th>
+                    <th scope="col">Speedup</th>
+                    <th scope="col">Hot Alloc &Delta;</th>
+                  </tr>
+                </thead>
+                <tbody id="sympathy-history-body">
+                  <tr>
+                    <td colspan="8" class="muted empty-cell">
+                      No live Sympathy Lab runs recorded in this session yet — run False Sharing or AoS vs. SoA above.
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
             </div>
           </section>
+        </section>
+
+        <!-- SHARED COLLAPSIBLE LIVE STRUCTURED TRACE DRAWER -->
+        <section id="trace-drawer" class="lab-card trace-drawer" aria-label="Live Structured Trace Drawer">
+          <div class="trace-header">
+            <div class="trace-header-left">
+              <button id="btn-toggle-drawer" type="button" class="btn btn-secondary btn-xs" aria-expanded="true">
+                &#9662; Live Trace
+              </button>
+              <span id="trace-count" class="mono muted">0 / 200</span>
+              <span id="trace-paused-badge" class="term-badge term-warn mono" hidden>PAUSED</span>
+            </div>
+
+            <div class="trace-controls">
+              <div class="filter-group" role="group" aria-label="Trace Level Filter">
+                <button
+                  type="button"
+                  class="btn btn-ghost btn-xs filter-btn filter-active"
+                  data-trace-filter="all"
+                  aria-pressed="true"
+                >
+                  ALL
+                </button>
+                <button type="button" class="btn btn-ghost btn-xs filter-btn" data-trace-filter="info" aria-pressed="false">
+                  INFO
+                </button>
+                <button type="button" class="btn btn-ghost btn-xs filter-btn" data-trace-filter="warn" aria-pressed="false">
+                  WARN
+                </button>
+                <button type="button" class="btn btn-ghost btn-xs filter-btn" data-trace-filter="error" aria-pressed="false">
+                  ERROR
+                </button>
+              </div>
+              <button id="btn-trace-pause" type="button" class="btn btn-ghost btn-xs" aria-pressed="false">Pause</button>
+              <button id="btn-trace-clear" type="button" class="btn btn-ghost btn-xs">Clear</button>
+            </div>
+          </div>
+
+          <div id="trace-body" class="trace-body mono" role="log" aria-live="off">
+            <div class="trace-empty">Waiting for server TraceEvent frames...</div>
+          </div>
         </section>
       </main>
 

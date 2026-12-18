@@ -14,7 +14,7 @@ sort_order: 30
 `izenberk.com` runs as a single static `x86_64-unknown-linux-musl` binary containing two isolated Tokio runtimes:
 
 - **`rt-control`:** Serves SSR HTML from a lock-free `ArcSwap` snapshot, compile-time embedded `SKILL.md` previews, `/downloads/*` Global Agent Skills bundles (`~24 KiB` total; `arlog` binaries install directly from GitHub Releases), `/health`/`/healthz`, and the `/ws` `10 Hz` telemetry hub (isolated exclusively to `/lab`).
-- **`rt-workload`:** Executes CPU-intensive contention and serialization benchmarks (`lab-loadtest`) inside a pre-allocated fixed memory arena, capped at `1` active global job and `5 s` hard execution timeout.
+- **`rt-workload`:** Executes CPU-intensive contention/serialization benchmarks (`lab-loadtest`) and Mechanical Sympathy cache-line/layout paired A/B showdowns (`lab-sympathy`, `32 MiB` pre-allocated arena) under a shared global `1`-active-job FIFO queue and `5 s` hard execution timeout.
 
 ## Fail-Closed Production Guardrails
 

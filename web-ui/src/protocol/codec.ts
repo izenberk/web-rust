@@ -12,6 +12,12 @@ import type { RejectionCode } from "../generated/protocol/RejectionCode";
 import type { RunTerminationReason } from "../generated/protocol/RunTerminationReason";
 import type { ServerEnvelope } from "../generated/protocol/ServerEnvelope";
 import type { ServerMessage } from "../generated/protocol/ServerMessage";
+import type { SympathyExperimentMode } from "../generated/protocol/SympathyExperimentMode";
+import type { SympathyHalfMetrics } from "../generated/protocol/SympathyHalfMetrics";
+import type { SympathyJobRequest } from "../generated/protocol/SympathyJobRequest";
+import type { SympathyPhase } from "../generated/protocol/SympathyPhase";
+import type { SympathyProgressTick } from "../generated/protocol/SympathyProgressTick";
+import type { SympathyRunSummary } from "../generated/protocol/SympathyRunSummary";
 import type { TelemetrySnapshot } from "../generated/protocol/TelemetrySnapshot";
 import type { TraceLevel } from "../generated/protocol/TraceLevel";
 import type { TraceLogEvent } from "../generated/protocol/TraceLogEvent";
@@ -30,6 +36,15 @@ import {
   MIN_LOAD_DURATION_MS,
   MIN_LOAD_PAYLOAD_BYTES,
   PROTOCOL_VERSION,
+  SYMPATHY_MAX_ENTITIES,
+  SYMPATHY_MAX_ITERS_PER_THREAD,
+  SYMPATHY_MAX_PASSES,
+  SYMPATHY_MAX_SPEEDUP_X100,
+  SYMPATHY_MAX_THREADS,
+  SYMPATHY_MIN_ENTITIES,
+  SYMPATHY_MIN_ITERS_PER_THREAD,
+  SYMPATHY_MIN_PASSES,
+  SYMPATHY_MIN_THREADS,
 } from "./constants";
 
 export type CodecErrorCode =
@@ -58,6 +73,9 @@ const LOAD_MODES = new Set<LoadBenchmarkMode>([
   "serialization_json",
   "serialization_rkyv",
 ]);
+
+const SYMPATHY_MODES = new Set<SympathyExperimentMode>(["false_sharing", "aos_vs_soa"]);
+const SYMPATHY_PHASES = new Set<SympathyPhase>(["baseline", "optimized"]);
 
 const TERMINATION_REASONS = new Set<RunTerminationReason>([
   "completed",
@@ -128,6 +146,71 @@ function isLoadMode(v: unknown): v is LoadBenchmarkMode {
   return typeof v === "string" && LOAD_MODES.has(v as LoadBenchmarkMode);
 }
 
+function isSympathyMode(v: unknown): v is SympathyExperimentMode {
+  return typeof v === "string" && SYMPATHY_MODES.has(v as SympathyExperimentMode);
+}
+
+function isSympathyPhase(v: unknown): v is SympathyPhase {
+  return typeof v === "string" && SYMPATHY_PHASES.has(v as SympathyPhase);
+}
+
+export function validateSympathyJobRequest(
+  req: SympathyJobRequest,
+): Result<SympathyJobRequest, CodecError> {
+  if (req.mode === "false_sharing") {
+    if (
+      !Number.isInteger(req.threads) ||
+      req.threads < SYMPATHY_MIN_THREADS ||
+      req.threads > SYMPATHY_MAX_THREADS
+    ) {
+      return err(
+        "out_of_bounds",
+        `threads must be ${SYMPATHY_MIN_THREADS}..=${SYMPATHY_MAX_THREADS}`,
+      );
+    }
+    if (
+      !Number.isSafeInteger(req.iterations_per_thread) ||
+      req.iterations_per_thread < SYMPATHY_MIN_ITERS_PER_THREAD ||
+      req.iterations_per_thread > SYMPATHY_MAX_ITERS_PER_THREAD
+    ) {
+      return err(
+        "out_of_bounds",
+        `iterations_per_thread must be ${SYMPATHY_MIN_ITERS_PER_THREAD}..=${SYMPATHY_MAX_ITERS_PER_THREAD}`,
+      );
+    }
+    return ok({
+      mode: "false_sharing",
+      threads: req.threads,
+      iterations_per_thread: req.iterations_per_thread,
+    });
+  }
+  if (req.mode === "aos_vs_soa") {
+    if (
+      !Number.isInteger(req.entity_count) ||
+      req.entity_count < SYMPATHY_MIN_ENTITIES ||
+      req.entity_count > SYMPATHY_MAX_ENTITIES
+    ) {
+      return err(
+        "out_of_bounds",
+        `entity_count must be ${SYMPATHY_MIN_ENTITIES}..=${SYMPATHY_MAX_ENTITIES}`,
+      );
+    }
+    if (
+      !Number.isInteger(req.passes) ||
+      req.passes < SYMPATHY_MIN_PASSES ||
+      req.passes > SYMPATHY_MAX_PASSES
+    ) {
+      return err("out_of_bounds", `passes must be ${SYMPATHY_MIN_PASSES}..=${SYMPATHY_MAX_PASSES}`);
+    }
+    return ok({
+      mode: "aos_vs_soa",
+      entity_count: req.entity_count,
+      passes: req.passes,
+    });
+  }
+  return err("invalid_schema", "unsupported sympathy experiment mode");
+}
+
 export function validateLoadJobRequest(req: LoadJobRequest): Result<LoadJobRequest, CodecError> {
   if (!isLoadMode(req.mode)) {
     return err("invalid_schema", "unsupported benchmark mode");
@@ -182,6 +265,14 @@ export function encodeClientCommand(msg: ClientMessage): Result<string, CodecErr
         return checked;
       }
       validatedMsg = { type: "submit_load_job", payload: checked.value };
+      break;
+    }
+    case "submit_sympathy_job": {
+      const checked = validateSympathyJobRequest(msg.payload);
+      if (!checked.ok) {
+        return checked;
+      }
+      validatedMsg = { type: "submit_sympathy_job", payload: checked.value };
       break;
     }
     case "cancel_queued_job": {
@@ -275,15 +366,18 @@ function parseQueueStatus(raw: unknown): Result<QueueStatusSnapshot, CodecError>
   const {
     active_job_id,
     active_mode,
+    active_sympathy_mode: rawSympathyMode,
     queued_count,
     max_queue_depth,
     spectator_count,
     your_job_id,
     your_position,
   } = raw;
+  const active_sympathy_mode = rawSympathyMode === undefined ? null : rawSympathyMode;
   if (
     !isNullableNonNegSafeInt(active_job_id) ||
     !(active_mode === null || isLoadMode(active_mode)) ||
+    !(active_sympathy_mode === null || isSympathyMode(active_sympathy_mode)) ||
     !isNonNegSafeInt(queued_count) ||
     !isNonNegSafeInt(max_queue_depth) ||
     !isNonNegSafeInt(spectator_count) ||
@@ -295,8 +389,12 @@ function parseQueueStatus(raw: unknown): Result<QueueStatusSnapshot, CodecError>
   if (max_queue_depth > MAX_QUEUE_DEPTH || queued_count > max_queue_depth || !isU32(spectator_count)) {
     return err("out_of_bounds", "queue_status counter out of bounds");
   }
-  if ((active_job_id !== null) !== (active_mode !== null)) {
-    return err("invalid_schema", "active_job_id and active_mode presence mismatch");
+  if (active_mode !== null && active_sympathy_mode !== null) {
+    return err("invalid_schema", "active_mode and active_sympathy_mode are mutually exclusive");
+  }
+  const hasActiveMode = active_mode !== null || active_sympathy_mode !== null;
+  if ((active_job_id !== null) !== hasActiveMode) {
+    return err("invalid_schema", "active_job_id and active mode presence mismatch");
   }
   if ((your_job_id !== null) !== (your_position !== null)) {
     return err("invalid_schema", "your_job_id and your_position presence mismatch");
@@ -310,6 +408,7 @@ function parseQueueStatus(raw: unknown): Result<QueueStatusSnapshot, CodecError>
   return ok({
     active_job_id,
     active_mode,
+    active_sympathy_mode,
     queued_count,
     max_queue_depth,
     spectator_count,
@@ -392,6 +491,145 @@ function parseLoadSummary(raw: unknown): Result<LoadRunSummary, CodecError> {
     total_ops,
     ops_per_sec,
     latency: lat.value,
+    alloc_bytes_delta,
+    alloc_count_delta,
+  });
+}
+
+function parseSympathyHalfMetrics(raw: unknown): Result<SympathyHalfMetrics, CodecError> {
+  if (!isRecord(raw)) {
+    return err("invalid_schema", "sympathy half metrics must be an object");
+  }
+  const {
+    elapsed_us,
+    total_ops,
+    ops_per_sec,
+    ns_per_op_x100,
+    bytes_processed,
+    cache_line_util_pct,
+    checksum,
+    terminated_reason,
+  } = raw;
+  if (
+    !isNonNegSafeInt(elapsed_us) ||
+    !isNonNegSafeInt(total_ops) ||
+    !isNonNegSafeInt(ops_per_sec) ||
+    !isNonNegSafeInt(ns_per_op_x100) ||
+    !isNonNegSafeInt(bytes_processed) ||
+    !isNonNegSafeInt(cache_line_util_pct) ||
+    !isNonNegSafeInt(checksum) ||
+    typeof terminated_reason !== "string" ||
+    !TERMINATION_REASONS.has(terminated_reason as RunTerminationReason)
+  ) {
+    return err("invalid_schema", "invalid sympathy half metrics field types");
+  }
+  if (cache_line_util_pct < 1 || cache_line_util_pct > 100) {
+    return err("out_of_bounds", "cache_line_util_pct must be 1..=100");
+  }
+  return ok({
+    elapsed_us,
+    total_ops,
+    ops_per_sec,
+    ns_per_op_x100,
+    bytes_processed,
+    cache_line_util_pct,
+    checksum,
+    terminated_reason: terminated_reason as RunTerminationReason,
+  });
+}
+
+function parseSympathyProgress(raw: unknown): Result<SympathyProgressTick, CodecError> {
+  if (!isRecord(raw)) {
+    return err("invalid_schema", "sympathy_progress payload must be an object");
+  }
+  const { job_id, mode, phase, elapsed_ms, progress_pct, ops_completed } = raw;
+  if (
+    !isNonNegSafeInt(job_id) ||
+    !isSympathyMode(mode) ||
+    !isSympathyPhase(phase) ||
+    !isNonNegSafeInt(elapsed_ms) ||
+    !isNonNegSafeInt(progress_pct) ||
+    !isNonNegSafeInt(ops_completed)
+  ) {
+    return err("invalid_schema", "invalid sympathy_progress field types");
+  }
+  if (elapsed_ms > MAX_LOAD_DURATION_MS) {
+    return err("out_of_bounds", `sympathy_progress elapsed_ms exceeds ${MAX_LOAD_DURATION_MS}`);
+  }
+  if (progress_pct > 100) {
+    return err("out_of_bounds", "sympathy_progress progress_pct exceeds 100");
+  }
+  return ok({
+    job_id,
+    mode,
+    phase,
+    elapsed_ms,
+    progress_pct,
+    ops_completed,
+  });
+}
+
+function parseSympathySummary(raw: unknown): Result<SympathyRunSummary, CodecError> {
+  if (!isRecord(raw)) {
+    return err("invalid_schema", "sympathy_completed payload must be an object");
+  }
+  const {
+    job_id,
+    mode,
+    effective_threads,
+    host_available_parallelism,
+    elapsed_ms,
+    terminated_reason,
+    baseline,
+    optimized,
+    speedup_x100,
+    alloc_bytes_delta,
+    alloc_count_delta,
+  } = raw;
+  if (
+    !isNonNegSafeInt(job_id) ||
+    !isSympathyMode(mode) ||
+    !isNonNegSafeInt(effective_threads) ||
+    !isNonNegSafeInt(host_available_parallelism) ||
+    !isNonNegSafeInt(elapsed_ms) ||
+    typeof terminated_reason !== "string" ||
+    !TERMINATION_REASONS.has(terminated_reason as RunTerminationReason) ||
+    !isNonNegSafeInt(speedup_x100) ||
+    !isSignedSafeInt(alloc_bytes_delta) ||
+    !isNonNegSafeInt(alloc_count_delta)
+  ) {
+    return err("invalid_schema", "invalid sympathy_completed field types");
+  }
+  if (effective_threads < 1 || effective_threads > SYMPATHY_MAX_THREADS) {
+    return err("out_of_bounds", `effective_threads must be 1..=${SYMPATHY_MAX_THREADS}`);
+  }
+  if (host_available_parallelism < 1) {
+    return err("out_of_bounds", "host_available_parallelism must be >= 1");
+  }
+  if (elapsed_ms > MAX_LOAD_DURATION_MS) {
+    return err("out_of_bounds", `sympathy_completed elapsed_ms exceeds ${MAX_LOAD_DURATION_MS}`);
+  }
+  if (speedup_x100 > SYMPATHY_MAX_SPEEDUP_X100) {
+    return err("out_of_bounds", `speedup_x100 exceeds ${SYMPATHY_MAX_SPEEDUP_X100}`);
+  }
+  const baseParsed = parseSympathyHalfMetrics(baseline);
+  if (!baseParsed.ok) {
+    return baseParsed;
+  }
+  const optParsed = parseSympathyHalfMetrics(optimized);
+  if (!optParsed.ok) {
+    return optParsed;
+  }
+  return ok({
+    job_id,
+    mode,
+    effective_threads,
+    host_available_parallelism,
+    elapsed_ms,
+    terminated_reason: terminated_reason as RunTerminationReason,
+    baseline: baseParsed.value,
+    optimized: optParsed.value,
+    speedup_x100,
     alloc_bytes_delta,
     alloc_count_delta,
   });
@@ -522,6 +760,14 @@ function parseServerMessage(raw: unknown): Result<ServerMessage, CodecError> {
     case "load_completed": {
       const parsed = parseLoadSummary(payload);
       return parsed.ok ? ok({ type: "load_completed", payload: parsed.value }) : parsed;
+    }
+    case "sympathy_progress": {
+      const parsed = parseSympathyProgress(payload);
+      return parsed.ok ? ok({ type: "sympathy_progress", payload: parsed.value }) : parsed;
+    }
+    case "sympathy_completed": {
+      const parsed = parseSympathySummary(payload);
+      return parsed.ok ? ok({ type: "sympathy_completed", payload: parsed.value }) : parsed;
     }
     case "trace_event": {
       const parsed = parseTraceEvent(payload);

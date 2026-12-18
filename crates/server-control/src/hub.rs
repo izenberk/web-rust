@@ -8,9 +8,15 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use content_store::ContentStore;
 use lab_loadtest::{LoadArena, StopSignal};
+use lab_sympathy::{
+    SYMPATHY_MAX_WORKER_THREADS, SYMPATHY_PROGRESS_INTERVAL_MS, SympathyArena,
+    SympathyRunnerConfig,
+    config::{MIN_PER_HALF_TIMEOUT_MS, MIN_PROGRESS_INTERVAL_MS},
+};
 use protocol_schema::{
-    LoadProgressTick, MAX_SAFE_JS_INT, QueueStatusSnapshot, RejectionCode, ServerMessage,
-    TelemetrySnapshot, TraceLogEvent, ValidatedLoadJob,
+    LoadProgressTick, MAX_SAFE_JS_INT, QueueStatusSnapshot, RejectionCode,
+    SYMPATHY_HALF_TIMEOUT_MS, SYMPATHY_MIN_THREADS, ServerMessage, SympathyProgressTick,
+    TelemetrySnapshot, TraceLogEvent, ValidatedLoadJob, ValidatedSympathyJob,
 };
 use telemetry_alloc::{AllocSnapshot, read_process_rss_bytes};
 use tokio::sync::{Notify, broadcast, mpsc, watch};
@@ -21,6 +27,7 @@ use crate::admin_auth::AdminAuthConfig;
 use crate::config::ServerConfig;
 use crate::scheduler::{
     CancelOutcome, ConnectionId, ConnectionRejectReason, QueuedJob, Scheduler, SubmitOutcome,
+    WorkloadJob,
 };
 
 /// Injectable lock-free heap snapshot provider (wraps [`telemetry_alloc::TrackingAllocator::snapshot`]).
@@ -36,6 +43,7 @@ struct ViewerHandle {
 pub struct ControlHub {
     config: ServerConfig,
     arena: Arc<LoadArena>,
+    sympathy_arena: Arc<SympathyArena>,
     content_store: Arc<ContentStore>,
     alloc_snapshot: AllocSnapshotFn,
     start_instant: Instant,
@@ -45,6 +53,7 @@ pub struct ControlHub {
     active_workload_tasks: AtomicU32,
     telemetry_tx: watch::Sender<(u64, Option<TelemetrySnapshot>)>,
     progress_tx: watch::Sender<(u64, Option<LoadProgressTick>)>,
+    sympathy_progress_tx: watch::Sender<(u64, Option<SympathyProgressTick>)>,
     queue_gen_tx: watch::Sender<u64>,
     trace_tx: broadcast::Sender<TraceLogEvent>,
     dispatch_tx: mpsc::Sender<QueuedJob>,
@@ -58,6 +67,7 @@ impl ControlHub {
     pub fn new(
         config: ServerConfig,
         arena: Arc<LoadArena>,
+        sympathy_arena: Arc<SympathyArena>,
         content_store: Arc<ContentStore>,
         alloc_snapshot: AllocSnapshotFn,
         trace_tx: broadcast::Sender<TraceLogEvent>,
@@ -71,12 +81,14 @@ impl ControlHub {
         );
         let (telemetry_tx, _) = watch::channel((0u64, None));
         let (progress_tx, _) = watch::channel((0u64, None));
+        let (sympathy_progress_tx, _) = watch::channel((0u64, None));
         let (queue_gen_tx, _) = watch::channel(0u64);
         let (dispatch_tx, dispatch_rx) = mpsc::channel(WORKLOAD_DISPATCH_CAPACITY);
 
         let hub = Arc::new(Self {
             config,
             arena,
+            sympathy_arena,
             content_store,
             alloc_snapshot,
             start_instant: Instant::now(),
@@ -86,6 +98,7 @@ impl ControlHub {
             active_workload_tasks: AtomicU32::new(0),
             telemetry_tx,
             progress_tx,
+            sympathy_progress_tx,
             queue_gen_tx,
             trace_tx,
             dispatch_tx,
@@ -192,6 +205,25 @@ impl ControlHub {
         ip: IpAddr,
         job: ValidatedLoadJob,
     ) -> SubmitOutcome {
+        self.handle_submit_workload(conn_id, ip, WorkloadJob::Load(job))
+    }
+
+    /// Submits a validated Mechanical Sympathy Lab job on behalf of `(conn_id, ip)`.
+    pub fn handle_submit_sympathy(
+        &self,
+        conn_id: ConnectionId,
+        ip: IpAddr,
+        job: ValidatedSympathyJob,
+    ) -> SubmitOutcome {
+        self.handle_submit_workload(conn_id, ip, WorkloadJob::Sympathy(job))
+    }
+
+    fn handle_submit_workload(
+        &self,
+        conn_id: ConnectionId,
+        ip: IpAddr,
+        job: WorkloadJob,
+    ) -> SubmitOutcome {
         if *self.shutdown_rx.borrow() {
             self.send_direct(
                 conn_id,
@@ -209,7 +241,7 @@ impl ControlHub {
         let now_ms = self.uptime_ms();
         let outcome = {
             let mut sched = lock_unpoisoned(&self.scheduler);
-            sched.submit_job(conn_id, ip, job, now_ms)
+            sched.submit_workload_job(conn_id, ip, job, now_ms)
         };
 
         match outcome {
@@ -228,8 +260,8 @@ impl ControlHub {
                         permit.send(queued);
                         tracing::info!(
                             job_id = queued.job_id,
-                            mode = ?queued.job.mode(),
-                            "load job started immediately"
+                            job = ?queued.job,
+                            "workload job started immediately"
                         );
                         self.bump_queue_gen();
                         outcome
@@ -264,7 +296,7 @@ impl ControlHub {
                         queue_position,
                     },
                 );
-                tracing::info!(job_id, queue_position, "load job queued");
+                tracing::info!(job_id, queue_position, "workload job queued");
                 self.bump_queue_gen();
                 outcome
             }
@@ -339,6 +371,14 @@ impl ControlHub {
     #[must_use]
     pub fn subscribe_progress(&self) -> watch::Receiver<(u64, Option<LoadProgressTick>)> {
         self.progress_tx.subscribe()
+    }
+
+    /// Subscribes to latest-wins active Sympathy Lab progress ticks.
+    #[must_use]
+    pub fn subscribe_sympathy_progress(
+        &self,
+    ) -> watch::Receiver<(u64, Option<SympathyProgressTick>)> {
+        self.sympathy_progress_tx.subscribe()
     }
 
     /// Subscribes to global queue state generation bumps.
@@ -456,6 +496,9 @@ impl Drop for ActiveRunCleanup<'_> {
         self.hub.progress_tx.send_modify(|(_, slot)| {
             *slot = None;
         });
+        self.hub.sympathy_progress_tx.send_modify(|(_, slot)| {
+            *slot = None;
+        });
     }
 }
 
@@ -514,8 +557,8 @@ pub async fn run_workload_coordinator(
             if let Some(next_job) = next {
                 tracing::info!(
                     job_id = next_job.job_id,
-                    mode = ?next_job.job.mode(),
-                    "promoted next queued load job to active slot"
+                    job = ?next_job.job,
+                    "promoted next queued workload job to active slot"
                 );
             }
             current = next;
@@ -529,12 +572,26 @@ async fn execute_single_job(
     workload_handle: &tokio::runtime::Handle,
 ) {
     let runner_cfg = hub.config.runner;
-    let effective_threads = usize::from(queued.job.concurrency())
-        .min(runner_cfg.max_worker_threads)
-        .min(u32::MAX as usize) as u32;
+    let effective_threads = match queued.job {
+        WorkloadJob::Load(load_job) => usize::from(load_job.concurrency())
+            .min(runner_cfg.max_worker_threads)
+            .min(u32::MAX as usize) as u32,
+        WorkloadJob::Sympathy(sympathy_job) => {
+            let max_sympathy = runner_cfg.max_worker_threads.clamp(
+                usize::from(SYMPATHY_MIN_THREADS),
+                SYMPATHY_MAX_WORKER_THREADS,
+            );
+            usize::from(sympathy_job.requested_threads())
+                .min(max_sympathy)
+                .min(u32::MAX as usize) as u32
+        }
+    };
 
     let stop = Arc::new(StopSignal::new());
     *lock_unpoisoned(&hub.active_stop) = Some(Arc::clone(&stop));
+    if *hub.shutdown_rx.borrow() {
+        stop.cancel();
+    }
     hub.active_workload_tasks
         .store(effective_threads, Ordering::Release);
     let _cleanup = ActiveRunCleanup { hub };
@@ -547,6 +604,10 @@ async fn execute_single_job(
     let timeout_dur = Duration::from_millis(u64::from(runner_cfg.hard_timeout_ms));
 
     let watchdog_handle = tokio::spawn(async move {
+        if *watchdog_shutdown.borrow() {
+            watchdog_stop.cancel();
+            return;
+        }
         tokio::select! {
             biased;
             _ = watchdog_done.notified() => {}
@@ -561,48 +622,126 @@ async fn execute_single_job(
         }
     });
 
-    let arena = Arc::clone(&hub.arena);
-    let alloc_fn = Arc::clone(&hub.alloc_snapshot);
-    let progress_tx = hub.progress_tx.clone();
-    let job_stop = Arc::clone(&stop);
+    match queued.job {
+        WorkloadJob::Load(load_job) => {
+            let arena = Arc::clone(&hub.arena);
+            let alloc_fn = Arc::clone(&hub.alloc_snapshot);
+            let progress_tx = hub.progress_tx.clone();
+            let job_stop = Arc::clone(&stop);
 
-    let run_result = workload_handle
-        .spawn_blocking(move || {
-            arena.run_job(
-                queued.job_id,
-                queued.job,
-                &runner_cfg,
-                &job_stop,
-                move || (alloc_fn)(),
-                move |tick| {
-                    progress_tx.send_modify(|(generation, slot)| {
-                        *generation = generation.wrapping_add(1);
-                        *slot = Some(tick);
-                    });
-                },
-            )
-        })
-        .await;
+            let run_result = workload_handle
+                .spawn_blocking(move || {
+                    arena.run_job(
+                        queued.job_id,
+                        load_job,
+                        &runner_cfg,
+                        &job_stop,
+                        move || (alloc_fn)(),
+                        move |tick| {
+                            progress_tx.send_modify(|(generation, slot)| {
+                                *generation = generation.wrapping_add(1);
+                                *slot = Some(tick);
+                            });
+                        },
+                    )
+                })
+                .await;
 
-    done_notify.notify_one();
-    let _ = watchdog_handle.await;
+            done_notify.notify_one();
+            let _ = watchdog_handle.await;
 
-    match run_result {
-        Ok(Ok(summary)) => {
-            tracing::info!(
-                job_id = summary.job_id,
-                total_ops = summary.total_ops,
-                elapsed_ms = summary.elapsed_ms,
-                reason = ?summary.terminated_reason,
-                "load job finished"
-            );
-            hub.broadcast_direct(ServerMessage::LoadCompleted(summary));
+            // Clear progress watch slot BEFORE broadcasting LoadCompleted so no stale
+            // LoadProgress tick can race after completion in run_ws_writer.
+            hub.progress_tx.send_modify(|(_, slot)| {
+                *slot = None;
+            });
+
+            match run_result {
+                Ok(Ok(summary)) => {
+                    tracing::info!(
+                        job_id = summary.job_id,
+                        total_ops = summary.total_ops,
+                        elapsed_ms = summary.elapsed_ms,
+                        reason = ?summary.terminated_reason,
+                        "load job finished"
+                    );
+                    hub.broadcast_direct(ServerMessage::LoadCompleted(summary));
+                }
+                Ok(Err(err)) => {
+                    tracing::error!(job_id = queued.job_id, error = %err, "load job execution failed");
+                }
+                Err(_) => {
+                    tracing::error!(job_id = queued.job_id, "workload task aborted unexpectedly");
+                }
+            }
         }
-        Ok(Err(err)) => {
-            tracing::error!(job_id = queued.job_id, error = %err, "load job execution failed");
-        }
-        Err(_) => {
-            tracing::error!(job_id = queued.job_id, "workload task aborted unexpectedly");
+        WorkloadJob::Sympathy(sympathy_job) => {
+            let sympathy_cfg = SympathyRunnerConfig {
+                max_worker_threads: runner_cfg.max_worker_threads.clamp(
+                    usize::from(SYMPATHY_MIN_THREADS),
+                    SYMPATHY_MAX_WORKER_THREADS,
+                ),
+                // Preserve 10% headroom inside the outer hard watchdog (2_250 ms at 5_000 ms).
+                per_half_timeout_ms: (runner_cfg.hard_timeout_ms.saturating_mul(9) / 20)
+                    .clamp(MIN_PER_HALF_TIMEOUT_MS, SYMPATHY_HALF_TIMEOUT_MS),
+                progress_interval_ms: runner_cfg
+                    .progress_interval_ms
+                    .clamp(MIN_PROGRESS_INTERVAL_MS, SYMPATHY_PROGRESS_INTERVAL_MS),
+            };
+            let sympathy_arena = Arc::clone(&hub.sympathy_arena);
+            let alloc_fn = Arc::clone(&hub.alloc_snapshot);
+            let progress_tx = hub.sympathy_progress_tx.clone();
+            let job_stop = Arc::clone(&stop);
+
+            let run_result = workload_handle
+                .spawn_blocking(move || {
+                    sympathy_arena.run_job(
+                        queued.job_id,
+                        sympathy_job,
+                        &sympathy_cfg,
+                        &job_stop,
+                        move || (alloc_fn)(),
+                        move |tick| {
+                            progress_tx.send_modify(|(generation, slot)| {
+                                *generation = generation.wrapping_add(1);
+                                *slot = Some(tick);
+                            });
+                        },
+                    )
+                })
+                .await;
+
+            done_notify.notify_one();
+            let _ = watchdog_handle.await;
+
+            // Clear Sympathy progress watch slot BEFORE broadcasting SympathyCompleted so no
+            // stale SympathyProgress tick can overtake completion in run_ws_writer.
+            hub.sympathy_progress_tx.send_modify(|(_, slot)| {
+                *slot = None;
+            });
+
+            match run_result {
+                Ok(Ok(summary)) => {
+                    tracing::info!(
+                        job_id = summary.job_id,
+                        mode = ?summary.mode,
+                        speedup_x100 = summary.speedup_x100,
+                        elapsed_ms = summary.elapsed_ms,
+                        reason = ?summary.terminated_reason,
+                        "sympathy job finished"
+                    );
+                    hub.broadcast_direct(ServerMessage::SympathyCompleted(summary));
+                }
+                Ok(Err(err)) => {
+                    tracing::error!(job_id = queued.job_id, error = %err, "sympathy job execution failed");
+                }
+                Err(_) => {
+                    tracing::error!(
+                        job_id = queued.job_id,
+                        "sympathy workload task aborted unexpectedly"
+                    );
+                }
+            }
         }
     }
 }

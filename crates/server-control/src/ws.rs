@@ -206,6 +206,9 @@ async fn run_ws_reader(
                     ValidatedClientCommand::SubmitLoadJob(job) => {
                         let _ = hub.handle_submit(conn_id, client_ip, job);
                     }
+                    ValidatedClientCommand::SubmitSympathyJob(job) => {
+                        let _ = hub.handle_submit_sympathy(conn_id, client_ip, job);
+                    }
                     ValidatedClientCommand::CancelQueuedJob { job_id } => {
                         let _ = hub.handle_cancel(conn_id, client_ip, job_id);
                     }
@@ -264,6 +267,7 @@ async fn run_ws_writer(
 
     let mut telemetry_rx = hub.subscribe_telemetry();
     let mut progress_rx = hub.subscribe_progress();
+    let mut sympathy_progress_rx = hub.subscribe_sympathy_progress();
     let mut queue_gen_rx = hub.subscribe_queue_gen();
     let mut trace_rx = hub.subscribe_trace();
     let mut shutdown_rx = hub.subscribe_shutdown();
@@ -275,6 +279,7 @@ async fn run_ws_writer(
     // Initialize watch generations before entering select loop.
     let mut last_telemetry_gen = telemetry_rx.borrow_and_update().0;
     let mut last_progress_gen = progress_rx.borrow_and_update().0;
+    let mut last_sympathy_progress_gen = sympathy_progress_rx.borrow_and_update().0;
     let _ = queue_gen_rx.borrow_and_update();
 
     // Send initial personalized QueueStatus immediately on connect.
@@ -397,6 +402,40 @@ async fn run_ws_writer(
                         &mut encode_buf,
                         &mut seq,
                         ServerMessage::LoadProgress(tick),
+                        send_budget,
+                        telemetry_budget,
+                    ).await {
+                        SendOutcome::Sent { slow_send } => {
+                            if slow_send {
+                                lag_since.get_or_insert_with(Instant::now);
+                            }
+                        }
+                        SendOutcome::Disconnected => return,
+                        SendOutcome::TimedOut => {
+                            disconnect_slow_consumer(&mut ws_sink, &mut encode_buf, &mut seq).await;
+                            return;
+                        }
+                    }
+                }
+            }
+
+            // 3b. Latest-wins active SympathyProgress ticks.
+            res = sympathy_progress_rx.changed() => {
+                if res.is_err() {
+                    return;
+                }
+                let (generation, maybe_tick) = sympathy_progress_rx.borrow_and_update().clone();
+                let skipped = generation.wrapping_sub(last_sympathy_progress_gen) > 1;
+                last_sympathy_progress_gen = generation;
+                if skipped {
+                    lag_since.get_or_insert_with(Instant::now);
+                }
+                if let Some(tick) = maybe_tick {
+                    match send_server_message(
+                        &mut ws_sink,
+                        &mut encode_buf,
+                        &mut seq,
+                        ServerMessage::SympathyProgress(tick),
                         send_budget,
                         telemetry_budget,
                     ).await {

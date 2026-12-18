@@ -1,7 +1,8 @@
 import { MissionControlWsClient, resolveWebSocketUrl } from "./net/wsClient";
-import { parseLabPresetQuery } from "./router";
+import { parseLabPresetQuery, parseSympathyDeepLink } from "./router";
 import {
   DEFAULT_SLOT_A_BASELINE,
+  DEFAULT_SYMPATHY_BASELINE,
   createInitialState,
   reduceState,
   type MissionControlState,
@@ -11,12 +12,16 @@ import { MissionControlView } from "./ui/missionControlView";
 import { initialTraceDrawerOpenForViewport } from "./ui/responsive";
 
 function bootstrap(): void {
-  const presetResult = parseLabPresetQuery(window.location.search);
+  const sympathyDeepLink = parseSympathyDeepLink(window.location.search);
+  const presetResult =
+    sympathyDeepLink.kind === "none" ? parseLabPresetQuery(window.location.search) : { kind: "none" as const };
+
   let state: MissionControlState = createInitialState({
-    tab: "load_arena",
+    tab: sympathyDeepLink.kind !== "none" ? "sympathy_lab" : "load_arena",
     docsSection: "arlog",
     traceDrawerOpen: initialTraceDrawerOpenForViewport(window.innerWidth),
     initialSlotA: DEFAULT_SLOT_A_BASELINE,
+    initialSympathy: DEFAULT_SYMPATHY_BASELINE,
   });
 
   const dispatch = (event: StoreEvent): void => {
@@ -35,6 +40,12 @@ function bootstrap(): void {
         dispatch({ type: "set_notice", notice: { kind: "error", text: res.error } });
       }
     },
+    submitSympathyJob: (req) => {
+      const res = wsClient.sendCommand({ type: "submit_sympathy_job", payload: req });
+      if (!res.ok) {
+        dispatch({ type: "set_notice", notice: { kind: "error", text: res.error } });
+      }
+    },
     cancelJob: (jobId) => {
       const res = wsClient.sendCommand({ type: "cancel_queued_job", payload: { job_id: jobId } });
       if (!res.ok) {
@@ -47,7 +58,25 @@ function bootstrap(): void {
   });
 
   document.title = "Systems Lab — Rust Systems Mission Control | izenberk";
-  if (presetResult.kind === "valid") {
+  if (sympathyDeepLink.kind === "valid") {
+    view.applySympathyPreset(sympathyDeepLink.request);
+    const desc =
+      sympathyDeepLink.request.mode === "false_sharing"
+        ? `False Sharing (${sympathyDeepLink.request.threads} threads, ${sympathyDeepLink.request.iterations_per_thread.toLocaleString("en-US")} iters/thread)`
+        : `AoS vs. SoA (${sympathyDeepLink.request.entity_count.toLocaleString("en-US")} entities, ${sympathyDeepLink.request.passes} passes)`;
+    dispatch({
+      type: "set_notice",
+      notice: {
+        kind: "info",
+        text: `Loaded Sympathy Lab preset: ${desc}. Click Run Paired A/B Showdown to execute live.`,
+      },
+    });
+  } else if (sympathyDeepLink.kind === "invalid") {
+    dispatch({
+      type: "set_notice",
+      notice: { kind: "warn", text: sympathyDeepLink.detail },
+    });
+  } else if (presetResult.kind === "valid") {
     view.applyPreset(presetResult.request);
     dispatch({
       type: "set_notice",

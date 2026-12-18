@@ -4,6 +4,7 @@ members = [
     "crates/protocol-schema",
     "crates/telemetry-alloc",
     "crates/lab-loadtest",
+    "crates/lab-sympathy",
     "crates/content-store",
     "crates/web-ssr",
     "crates/server-control",

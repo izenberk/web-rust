@@ -147,6 +147,7 @@ describe("Oracle 9: Queue/Spectator, Reconnect Backoff & Side-by-Side A/B Compar
       deriveQueueBanner({
         active_job_id: 10,
         active_mode: "contention_mutex",
+        active_sympathy_mode: null,
         queued_count: 2,
         max_queue_depth: 32,
         spectator_count: 8,
@@ -158,6 +159,7 @@ describe("Oracle 9: Queue/Spectator, Reconnect Backoff & Side-by-Side A/B Compar
     const queuedBanner = deriveQueueBanner({
       active_job_id: 10,
       active_mode: "contention_mutex",
+      active_sympathy_mode: null,
       queued_count: 3,
       max_queue_depth: 32,
       spectator_count: 8,
@@ -171,6 +173,7 @@ describe("Oracle 9: Queue/Spectator, Reconnect Backoff & Side-by-Side A/B Compar
     const specBanner = deriveQueueBanner({
       active_job_id: 10,
       active_mode: "serialization_rkyv",
+      active_sympathy_mode: null,
       queued_count: 1,
       max_queue_depth: 32,
       spectator_count: 4,

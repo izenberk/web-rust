@@ -171,3 +171,39 @@ export function formatModeShort(mode: string): string {
       return mode;
   }
 }
+
+export function formatSympathyModeLabel(mode: string): string {
+  switch (mode) {
+    case "false_sharing":
+      return "False Sharing (Packed vs. 64 B Padded)";
+    case "aos_vs_soa":
+      return "Memory Layout (AoS vs. SoA 64 B Stride)";
+    default:
+      return mode;
+  }
+}
+
+export function formatSympathyModeShort(mode: string): string {
+  switch (mode) {
+    case "false_sharing":
+      return "Sympathy: False Sharing";
+    case "aos_vs_soa":
+      return "Sympathy: AoS vs. SoA";
+    default:
+      return mode;
+  }
+}
+
+export function formatNsPerOpX100(nsPerOpX100: number): string {
+  if (!Number.isFinite(nsPerOpX100) || nsPerOpX100 <= 0) {
+    return "0.00 ns/op";
+  }
+  return `${(nsPerOpX100 / 100).toFixed(2)} ns/op`;
+}
+
+export function formatSpeedupX100(speedupX100: number): string {
+  if (!Number.isFinite(speedupX100) || speedupX100 <= 0) {
+    return "0.00x";
+  }
+  return `${(speedupX100 / 100).toFixed(2)}x`;
+}

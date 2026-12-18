@@ -28,6 +28,10 @@ pub enum ServerControlError {
     #[error("failed to initialize load arena: {0}")]
     ArenaInit(#[from] lab_loadtest::LoadTestError),
 
+    /// Failed to initialize the pre-allocated [`lab_sympathy::SympathyArena`].
+    #[error("failed to initialize sympathy arena: {0}")]
+    SympathyArenaInit(#[from] lab_sympathy::SympathyError),
+
     /// Failed to initialize the on-disk [`content_store::ContentStore`].
     #[error("failed to initialize content store: {detail}")]
     ContentStoreInit { detail: String },

@@ -95,6 +95,7 @@ pub use ip::{ForwardingHeaders, IpCidr, extract_client_ip, extract_client_ip_fro
 pub use runtime::DualRuntime;
 pub use scheduler::{
     CancelOutcome, ConnectionId, ConnectionRejectReason, QueuedJob, Scheduler, SubmitOutcome,
+    WorkloadJob,
 };
 pub use server::RunningServer;
 pub use trace::{TraceForwardLayer, new_trace_channel};

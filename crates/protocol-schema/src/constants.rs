@@ -56,3 +56,33 @@ pub const MAX_BENCH_ARCHIVE_BYTES: usize = 8_192;
 
 /// Maximum IEEE-754 safe integer representable in JavaScript `number` (`2^53 - 1`).
 pub const MAX_SAFE_JS_INT: u64 = (1u64 << 53) - 1;
+
+/// Minimum worker threads allowed for Sympathy Lab False Sharing runs.
+pub const SYMPATHY_MIN_THREADS: u16 = 2;
+
+/// Maximum worker threads allowed for Sympathy Lab False Sharing runs.
+pub const SYMPATHY_MAX_THREADS: u16 = 8;
+
+/// Minimum atomic counter iterations per worker thread in False Sharing runs.
+pub const SYMPATHY_MIN_ITERS_PER_THREAD: u64 = 1_000_000;
+
+/// Maximum atomic counter iterations per worker thread in False Sharing runs.
+pub const SYMPATHY_MAX_ITERS_PER_THREAD: u64 = 50_000_000;
+
+/// Minimum entity slice count allowed for Sympathy Lab AoS vs. SoA runs.
+pub const SYMPATHY_MIN_ENTITIES: u32 = 65_536;
+
+/// Maximum entity slice count allowed for Sympathy Lab AoS vs. SoA runs (`262,144`).
+pub const SYMPATHY_MAX_ENTITIES: u32 = 262_144;
+
+/// Minimum full-slice scan passes allowed for Sympathy Lab AoS vs. SoA runs.
+pub const SYMPATHY_MIN_PASSES: u16 = 1;
+
+/// Maximum full-slice scan passes allowed for Sympathy Lab AoS vs. SoA runs.
+pub const SYMPATHY_MAX_PASSES: u16 = 16;
+
+/// Fair per-half execution cap in milliseconds for paired Sympathy Lab A/B runs.
+pub const SYMPATHY_HALF_TIMEOUT_MS: u32 = 2_250;
+
+/// Ceiling on fixed-point speedup multiplier (`100_000` == `1000.00x`).
+pub const SYMPATHY_MAX_SPEEDUP_X100: u32 = 100_000;

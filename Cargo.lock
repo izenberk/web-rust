@@ -644,6 +644,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "lab-sympathy"
+version = "1.0.1"
+dependencies = [
+ "lab-loadtest",
+ "protocol-schema",
+ "telemetry-alloc",
+ "thiserror",
+]
+
+[[package]]
 name = "lazy_static"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1202,6 +1212,7 @@ dependencies = [
  "futures-util",
  "hmac",
  "lab-loadtest",
+ "lab-sympathy",
  "protocol-schema",
  "rust-embed",
  "serde",

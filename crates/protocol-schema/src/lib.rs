@@ -24,13 +24,18 @@ pub use constants::{
     MAX_CLIENT_FRAME_BYTES, MAX_ERROR_DETAIL_BYTES, MAX_LOAD_CONCURRENCY, MAX_LOAD_DURATION_MS,
     MAX_LOAD_PAYLOAD_BYTES, MAX_QUEUE_DEPTH, MAX_SAFE_JS_INT, MAX_SERVER_FRAME_BYTES,
     MAX_TRACE_MESSAGE_BYTES, MAX_TRACE_TARGET_BYTES, MIN_LOAD_CONCURRENCY, MIN_LOAD_DURATION_MS,
-    MIN_LOAD_PAYLOAD_BYTES, PROTOCOL_VERSION,
+    MIN_LOAD_PAYLOAD_BYTES, PROTOCOL_VERSION, SYMPATHY_HALF_TIMEOUT_MS, SYMPATHY_MAX_ENTITIES,
+    SYMPATHY_MAX_ITERS_PER_THREAD, SYMPATHY_MAX_PASSES, SYMPATHY_MAX_SPEEDUP_X100,
+    SYMPATHY_MAX_THREADS, SYMPATHY_MIN_ENTITIES, SYMPATHY_MIN_ITERS_PER_THREAD,
+    SYMPATHY_MIN_PASSES, SYMPATHY_MIN_THREADS,
 };
 pub use error::ProtocolError;
 pub use wire::{
     ClientEnvelope, ClientMessage, ErrorCode, LatencyPercentilesUs, LoadBenchmarkMode,
     LoadJobRequest, LoadProgressTick, LoadRunSummary, ProtocolErrorFrame, QueueStatusSnapshot,
-    RejectionCode, RunTerminationReason, ServerEnvelope, ServerMessage, TelemetrySnapshot,
-    TraceLevel, TraceLogEvent, ValidatedClientCommand, ValidatedLoadJob, decode_client_frame,
-    encode_server_frame, validate_server_envelope,
+    RejectionCode, RunTerminationReason, ServerEnvelope, ServerMessage, SympathyExperimentMode,
+    SympathyHalfMetrics, SympathyJobRequest, SympathyPhase, SympathyProgressTick,
+    SympathyRunSummary, TelemetrySnapshot, TraceLevel, TraceLogEvent, ValidatedClientCommand,
+    ValidatedLoadJob, ValidatedSympathyJob, decode_client_frame, encode_server_frame,
+    validate_server_envelope,
 };

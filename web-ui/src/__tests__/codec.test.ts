@@ -98,6 +98,7 @@ describe("Oracle 7: Browser Protocol Codec Fail-Closed Validation", () => {
         payload: {
           active_job_id: 1,
           active_mode: "contention_lock_free",
+          active_sympathy_mode: null,
           queued_count: 2,
           max_queue_depth: 32,
           spectator_count: 5,

@@ -9,7 +9,9 @@ use crate::constants::{
     MAX_CLIENT_FRAME_BYTES, MAX_ERROR_DETAIL_BYTES, MAX_LOAD_CONCURRENCY, MAX_LOAD_DURATION_MS,
     MAX_LOAD_PAYLOAD_BYTES, MAX_QUEUE_DEPTH, MAX_SAFE_JS_INT, MAX_SERVER_FRAME_BYTES,
     MAX_TRACE_MESSAGE_BYTES, MAX_TRACE_TARGET_BYTES, MIN_LOAD_CONCURRENCY, MIN_LOAD_DURATION_MS,
-    MIN_LOAD_PAYLOAD_BYTES, PROTOCOL_VERSION,
+    MIN_LOAD_PAYLOAD_BYTES, PROTOCOL_VERSION, SYMPATHY_MAX_ENTITIES, SYMPATHY_MAX_ITERS_PER_THREAD,
+    SYMPATHY_MAX_PASSES, SYMPATHY_MAX_SPEEDUP_X100, SYMPATHY_MAX_THREADS, SYMPATHY_MIN_ENTITIES,
+    SYMPATHY_MIN_ITERS_PER_THREAD, SYMPATHY_MIN_PASSES, SYMPATHY_MIN_THREADS,
 };
 use crate::error::ProtocolError;
 
@@ -21,11 +23,12 @@ pub struct ClientEnvelope {
     pub msg: ClientMessage,
 }
 
-/// Client-initiated Phase 1 commands.
+/// Client-initiated commands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "type", content = "payload", rename_all = "snake_case")]
 pub enum ClientMessage {
     SubmitLoadJob(LoadJobRequest),
+    SubmitSympathyJob(SympathyJobRequest),
     CancelQueuedJob {
         #[ts(type = "number")]
         job_id: u64,
@@ -133,10 +136,139 @@ impl TryFrom<LoadJobRequest> for ValidatedLoadJob {
     }
 }
 
+/// Supported Mechanical Sympathy Lab (Module 02) paired A/B experiments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SympathyExperimentMode {
+    FalseSharing,
+    AosVsSoa,
+}
+
+/// Active execution half inside a paired Mechanical Sympathy A/B run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SympathyPhase {
+    Baseline,
+    Optimized,
+}
+
+/// Unvalidated Sympathy Lab job parameters decoded from client JSON.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "mode", rename_all = "snake_case")]
+pub enum SympathyJobRequest {
+    FalseSharing {
+        threads: u16,
+        #[ts(type = "number")]
+        iterations_per_thread: u64,
+    },
+    AosVsSoa {
+        entity_count: u32,
+        passes: u16,
+    },
+}
+
+/// Bounds-checked Mechanical Sympathy Lab job parameters.
+///
+/// Constructible only via [`TryFrom<SympathyJobRequest>`], making out-of-range
+/// parameters unrepresentable downstream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ValidatedSympathyJob {
+    FalseSharing {
+        threads: u16,
+        iterations_per_thread: u64,
+    },
+    AosVsSoa {
+        entity_count: u32,
+        passes: u16,
+    },
+}
+
+impl ValidatedSympathyJob {
+    /// Experiment mode for this validated Sympathy Lab job.
+    #[must_use]
+    pub const fn mode(&self) -> SympathyExperimentMode {
+        match self {
+            Self::FalseSharing { .. } => SympathyExperimentMode::FalseSharing,
+            Self::AosVsSoa { .. } => SympathyExperimentMode::AosVsSoa,
+        }
+    }
+
+    /// Logical worker count requested by this job (`1` for single-threaded AoS vs. SoA).
+    #[must_use]
+    pub const fn requested_threads(&self) -> u16 {
+        match self {
+            Self::FalseSharing { threads, .. } => *threads,
+            Self::AosVsSoa { .. } => 1,
+        }
+    }
+}
+
+impl TryFrom<SympathyJobRequest> for ValidatedSympathyJob {
+    type Error = ProtocolError;
+
+    fn try_from(req: SympathyJobRequest) -> Result<Self, Self::Error> {
+        match req {
+            SympathyJobRequest::FalseSharing {
+                threads,
+                iterations_per_thread,
+            } => {
+                if !(SYMPATHY_MIN_THREADS..=SYMPATHY_MAX_THREADS).contains(&threads) {
+                    return Err(ProtocolError::FieldOutOfBounds {
+                        field: "threads",
+                        actual: u64::from(threads),
+                        min: u64::from(SYMPATHY_MIN_THREADS),
+                        max: u64::from(SYMPATHY_MAX_THREADS),
+                    });
+                }
+                if !(SYMPATHY_MIN_ITERS_PER_THREAD..=SYMPATHY_MAX_ITERS_PER_THREAD)
+                    .contains(&iterations_per_thread)
+                {
+                    return Err(ProtocolError::FieldOutOfBounds {
+                        field: "iterations_per_thread",
+                        actual: iterations_per_thread,
+                        min: SYMPATHY_MIN_ITERS_PER_THREAD,
+                        max: SYMPATHY_MAX_ITERS_PER_THREAD,
+                    });
+                }
+                Ok(Self::FalseSharing {
+                    threads,
+                    iterations_per_thread,
+                })
+            }
+            SympathyJobRequest::AosVsSoa {
+                entity_count,
+                passes,
+            } => {
+                if !(SYMPATHY_MIN_ENTITIES..=SYMPATHY_MAX_ENTITIES).contains(&entity_count) {
+                    return Err(ProtocolError::FieldOutOfBounds {
+                        field: "entity_count",
+                        actual: u64::from(entity_count),
+                        min: u64::from(SYMPATHY_MIN_ENTITIES),
+                        max: u64::from(SYMPATHY_MAX_ENTITIES),
+                    });
+                }
+                if !(SYMPATHY_MIN_PASSES..=SYMPATHY_MAX_PASSES).contains(&passes) {
+                    return Err(ProtocolError::FieldOutOfBounds {
+                        field: "passes",
+                        actual: u64::from(passes),
+                        min: u64::from(SYMPATHY_MIN_PASSES),
+                        max: u64::from(SYMPATHY_MAX_PASSES),
+                    });
+                }
+                Ok(Self::AosVsSoa {
+                    entity_count,
+                    passes,
+                })
+            }
+        }
+    }
+}
+
 /// Validated client command returned by [`decode_client_frame`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ValidatedClientCommand {
     SubmitLoadJob(ValidatedLoadJob),
+    SubmitSympathyJob(ValidatedSympathyJob),
     CancelQueuedJob { job_id: u64 },
     Ping { client_ts_ms: u64 },
 }
@@ -179,6 +311,8 @@ pub enum ServerMessage {
     },
     LoadProgress(LoadProgressTick),
     LoadCompleted(LoadRunSummary),
+    SympathyProgress(SympathyProgressTick),
+    SympathyCompleted(SympathyRunSummary),
     TraceEvent(TraceLogEvent),
     ServerError(ProtocolErrorFrame),
 }
@@ -206,6 +340,8 @@ pub struct QueueStatusSnapshot {
     #[ts(type = "number | null")]
     pub active_job_id: Option<u64>,
     pub active_mode: Option<LoadBenchmarkMode>,
+    #[serde(default)]
+    pub active_sympathy_mode: Option<SympathyExperimentMode>,
     pub queued_count: u16,
     pub max_queue_depth: u16,
     pub spectator_count: u32,
@@ -256,6 +392,62 @@ pub struct LoadRunSummary {
     #[ts(type = "number")]
     pub ops_per_sec: u64,
     pub latency: LatencyPercentilesUs,
+    #[ts(type = "number")]
+    pub alloc_bytes_delta: i64,
+    #[ts(type = "number")]
+    pub alloc_count_delta: u64,
+}
+
+/// Measured metrics for one half (Baseline or Optimized) of a Sympathy Lab paired A/B run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct SympathyHalfMetrics {
+    #[ts(type = "number")]
+    pub elapsed_us: u64,
+    #[ts(type = "number")]
+    pub total_ops: u64,
+    #[ts(type = "number")]
+    pub ops_per_sec: u64,
+    /// Nanoseconds per operation scaled by `100` (e.g., `125` == `1.25 ns/op`).
+    #[ts(type = "number")]
+    pub ns_per_op_x100: u64,
+    /// Total bytes logically streamed or touched by the benchmark kernel.
+    #[ts(type = "number")]
+    pub bytes_processed: u64,
+    /// Useful bytes per 64-byte cache line fetched (`1..=100`).
+    pub cache_line_util_pct: u8,
+    /// Anti-elision deterministic reduction digest (clamped to `MAX_SAFE_JS_INT`).
+    #[ts(type = "number")]
+    pub checksum: u64,
+    pub terminated_reason: RunTerminationReason,
+}
+
+/// Live streaming progress tick emitted during an active Sympathy Lab run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct SympathyProgressTick {
+    #[ts(type = "number")]
+    pub job_id: u64,
+    pub mode: SympathyExperimentMode,
+    pub phase: SympathyPhase,
+    pub elapsed_ms: u32,
+    pub progress_pct: u8,
+    #[ts(type = "number")]
+    pub ops_completed: u64,
+}
+
+/// Final paired A/B summary published when a Mechanical Sympathy Lab run completes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct SympathyRunSummary {
+    #[ts(type = "number")]
+    pub job_id: u64,
+    pub mode: SympathyExperimentMode,
+    pub effective_threads: u16,
+    pub host_available_parallelism: u16,
+    pub elapsed_ms: u32,
+    pub terminated_reason: RunTerminationReason,
+    pub baseline: SympathyHalfMetrics,
+    pub optimized: SympathyHalfMetrics,
+    /// `baseline.ns_per_op_x100 / optimized.ns_per_op_x100` scaled by `100` (e.g. `425` == `4.25x`).
+    pub speedup_x100: u32,
     #[ts(type = "number")]
     pub alloc_bytes_delta: i64,
     #[ts(type = "number")]
@@ -338,6 +530,40 @@ struct StrictClientEnvelope {
 }
 
 #[derive(Deserialize)]
+#[serde(tag = "mode", rename_all = "snake_case", deny_unknown_fields)]
+enum StrictSympathyJobRequest {
+    FalseSharing {
+        threads: u16,
+        iterations_per_thread: u64,
+    },
+    AosVsSoa {
+        entity_count: u32,
+        passes: u16,
+    },
+}
+
+impl From<StrictSympathyJobRequest> for SympathyJobRequest {
+    fn from(value: StrictSympathyJobRequest) -> Self {
+        match value {
+            StrictSympathyJobRequest::FalseSharing {
+                threads,
+                iterations_per_thread,
+            } => Self::FalseSharing {
+                threads,
+                iterations_per_thread,
+            },
+            StrictSympathyJobRequest::AosVsSoa {
+                entity_count,
+                passes,
+            } => Self::AosVsSoa {
+                entity_count,
+                passes,
+            },
+        }
+    }
+}
+
+#[derive(Deserialize)]
 #[serde(
     tag = "type",
     content = "payload",
@@ -346,6 +572,7 @@ struct StrictClientEnvelope {
 )]
 enum StrictClientMessage {
     SubmitLoadJob(LoadJobRequest),
+    SubmitSympathyJob(StrictSympathyJobRequest),
     CancelQueuedJob { job_id: u64 },
     Ping { client_ts_ms: u64 },
 }
@@ -389,6 +616,12 @@ pub fn decode_client_frame(raw: &[u8]) -> Result<ValidatedClientCommand, Protoco
         StrictClientMessage::SubmitLoadJob(req) => Ok(ValidatedClientCommand::SubmitLoadJob(
             ValidatedLoadJob::try_from(req)?,
         )),
+        StrictClientMessage::SubmitSympathyJob(req) => {
+            let public_req = SympathyJobRequest::from(req);
+            Ok(ValidatedClientCommand::SubmitSympathyJob(
+                ValidatedSympathyJob::try_from(public_req)?,
+            ))
+        }
         StrictClientMessage::CancelQueuedJob { job_id } => {
             check_safe_u64("job_id", job_id)?;
             Ok(ValidatedClientCommand::CancelQueuedJob { job_id })
@@ -454,7 +687,11 @@ pub fn validate_server_envelope(env: &ServerEnvelope) -> Result<(), ProtocolErro
                     max: u64::from(q.max_queue_depth),
                 });
             }
-            if q.active_job_id.is_some() != q.active_mode.is_some() {
+            if q.active_mode.is_some() && q.active_sympathy_mode.is_some() {
+                return Err(ProtocolError::InvalidQueueState);
+            }
+            let has_active_mode = q.active_mode.is_some() || q.active_sympathy_mode.is_some();
+            if q.active_job_id.is_some() != has_active_mode {
                 return Err(ProtocolError::InvalidQueueState);
             }
             if q.your_job_id.is_some() != q.your_position.is_some() {
@@ -520,6 +757,67 @@ pub fn validate_server_envelope(env: &ServerEnvelope) -> Result<(), ProtocolErro
                     max: u64::from(MAX_LOAD_DURATION_MS),
                 });
             }
+            Ok(())
+        }
+        ServerMessage::SympathyProgress(p) => {
+            check_safe_u64("job_id", p.job_id)?;
+            check_safe_u64("ops_completed", p.ops_completed)?;
+            if p.elapsed_ms > MAX_LOAD_DURATION_MS {
+                return Err(ProtocolError::FieldOutOfBounds {
+                    field: "elapsed_ms",
+                    actual: u64::from(p.elapsed_ms),
+                    min: 0,
+                    max: u64::from(MAX_LOAD_DURATION_MS),
+                });
+            }
+            if p.progress_pct > 100 {
+                return Err(ProtocolError::FieldOutOfBounds {
+                    field: "progress_pct",
+                    actual: u64::from(p.progress_pct),
+                    min: 0,
+                    max: 100,
+                });
+            }
+            Ok(())
+        }
+        ServerMessage::SympathyCompleted(s) => {
+            check_safe_u64("job_id", s.job_id)?;
+            check_safe_i64("alloc_bytes_delta", s.alloc_bytes_delta)?;
+            check_safe_u64("alloc_count_delta", s.alloc_count_delta)?;
+            if s.effective_threads == 0 || s.effective_threads > SYMPATHY_MAX_THREADS {
+                return Err(ProtocolError::FieldOutOfBounds {
+                    field: "effective_threads",
+                    actual: u64::from(s.effective_threads),
+                    min: 1,
+                    max: u64::from(SYMPATHY_MAX_THREADS),
+                });
+            }
+            if s.host_available_parallelism == 0 {
+                return Err(ProtocolError::FieldOutOfBounds {
+                    field: "host_available_parallelism",
+                    actual: 0,
+                    min: 1,
+                    max: u64::from(u16::MAX),
+                });
+            }
+            if s.elapsed_ms > MAX_LOAD_DURATION_MS {
+                return Err(ProtocolError::FieldOutOfBounds {
+                    field: "elapsed_ms",
+                    actual: u64::from(s.elapsed_ms),
+                    min: 0,
+                    max: u64::from(MAX_LOAD_DURATION_MS),
+                });
+            }
+            if s.speedup_x100 > SYMPATHY_MAX_SPEEDUP_X100 {
+                return Err(ProtocolError::FieldOutOfBounds {
+                    field: "speedup_x100",
+                    actual: u64::from(s.speedup_x100),
+                    min: 0,
+                    max: u64::from(SYMPATHY_MAX_SPEEDUP_X100),
+                });
+            }
+            validate_sympathy_half(&s.baseline)?;
+            validate_sympathy_half(&s.optimized)?;
             Ok(())
         }
         ServerMessage::TraceEvent(t) => {
@@ -655,6 +953,24 @@ fn validate_latency(latency: &LatencyPercentilesUs) -> Result<(), ProtocolError>
         && latency.p999_us <= latency.max_us;
     if !ordered {
         return Err(ProtocolError::InvalidLatencyOrder);
+    }
+    Ok(())
+}
+
+fn validate_sympathy_half(half: &SympathyHalfMetrics) -> Result<(), ProtocolError> {
+    check_safe_u64("elapsed_us", half.elapsed_us)?;
+    check_safe_u64("total_ops", half.total_ops)?;
+    check_safe_u64("ops_per_sec", half.ops_per_sec)?;
+    check_safe_u64("ns_per_op_x100", half.ns_per_op_x100)?;
+    check_safe_u64("bytes_processed", half.bytes_processed)?;
+    check_safe_u64("checksum", half.checksum)?;
+    if half.cache_line_util_pct == 0 || half.cache_line_util_pct > 100 {
+        return Err(ProtocolError::FieldOutOfBounds {
+            field: "cache_line_util_pct",
+            actual: u64::from(half.cache_line_util_pct),
+            min: 1,
+            max: 100,
+        });
     }
     Ok(())
 }

@@ -12,9 +12,14 @@ use protocol_schema::{
     MAX_QUEUE_DEPTH, MAX_SAFE_JS_INT, MAX_TRACE_MESSAGE_BYTES, MAX_TRACE_TARGET_BYTES,
     MIN_LOAD_CONCURRENCY, MIN_LOAD_DURATION_MS, MIN_LOAD_PAYLOAD_BYTES, PROTOCOL_VERSION,
     ProtocolError, ProtocolErrorFrame, QueueStatusSnapshot, RejectionCode, RunTerminationReason,
-    ServerEnvelope, ServerMessage, TelemetrySnapshot, TraceLevel, TraceLogEvent,
-    ValidatedClientCommand, ValidatedLoadJob, access_bench_payload, archive_bench_payload,
-    decode_client_frame, encode_server_frame, validate_bench_payload, validate_server_envelope,
+    SYMPATHY_MAX_ENTITIES, SYMPATHY_MAX_ITERS_PER_THREAD, SYMPATHY_MAX_PASSES,
+    SYMPATHY_MAX_SPEEDUP_X100, SYMPATHY_MAX_THREADS, SYMPATHY_MIN_ENTITIES,
+    SYMPATHY_MIN_ITERS_PER_THREAD, SYMPATHY_MIN_PASSES, SYMPATHY_MIN_THREADS, ServerEnvelope,
+    ServerMessage, SympathyExperimentMode, SympathyHalfMetrics, SympathyJobRequest, SympathyPhase,
+    SympathyProgressTick, SympathyRunSummary, TelemetrySnapshot, TraceLevel, TraceLogEvent,
+    ValidatedClientCommand, ValidatedLoadJob, ValidatedSympathyJob, access_bench_payload,
+    archive_bench_payload, decode_client_frame, encode_server_frame, validate_bench_payload,
+    validate_server_envelope,
 };
 use ts_rs::TS;
 
@@ -298,6 +303,7 @@ fn oracle_5_egress_validation_and_buffer_reuse() {
         ServerMessage::QueueStatus(QueueStatusSnapshot {
             active_job_id: Some(7),
             active_mode: Some(LoadBenchmarkMode::SerializationRkyv),
+            active_sympathy_mode: None,
             queued_count: 3,
             max_queue_depth: MAX_QUEUE_DEPTH,
             spectator_count: 12,
@@ -514,6 +520,7 @@ fn oracle_5_egress_validation_and_buffer_reuse() {
     let bad_max_depth = QueueStatusSnapshot {
         active_job_id: None,
         active_mode: None,
+        active_sympathy_mode: None,
         queued_count: 0,
         max_queue_depth: MAX_QUEUE_DEPTH + 1,
         spectator_count: 1,
@@ -534,10 +541,22 @@ fn oracle_5_egress_validation_and_buffer_reuse() {
     ));
 
     let contradictory_queues = [
-        // active_job_id present without active_mode
+        // active_job_id present without active_mode or active_sympathy_mode
         QueueStatusSnapshot {
             active_job_id: Some(1),
             active_mode: None,
+            active_sympathy_mode: None,
+            queued_count: 0,
+            max_queue_depth: MAX_QUEUE_DEPTH,
+            spectator_count: 1,
+            your_job_id: None,
+            your_position: None,
+        },
+        // both active_mode and active_sympathy_mode present simultaneously
+        QueueStatusSnapshot {
+            active_job_id: Some(1),
+            active_mode: Some(LoadBenchmarkMode::ContentionMutex),
+            active_sympathy_mode: Some(SympathyExperimentMode::FalseSharing),
             queued_count: 0,
             max_queue_depth: MAX_QUEUE_DEPTH,
             spectator_count: 1,
@@ -548,6 +567,7 @@ fn oracle_5_egress_validation_and_buffer_reuse() {
         QueueStatusSnapshot {
             active_job_id: Some(1),
             active_mode: Some(LoadBenchmarkMode::ContentionMutex),
+            active_sympathy_mode: None,
             queued_count: 2,
             max_queue_depth: MAX_QUEUE_DEPTH,
             spectator_count: 1,
@@ -558,6 +578,7 @@ fn oracle_5_egress_validation_and_buffer_reuse() {
         QueueStatusSnapshot {
             active_job_id: None,
             active_mode: None,
+            active_sympathy_mode: None,
             queued_count: 0,
             max_queue_depth: MAX_QUEUE_DEPTH,
             spectator_count: 1,
@@ -568,6 +589,7 @@ fn oracle_5_egress_validation_and_buffer_reuse() {
         QueueStatusSnapshot {
             active_job_id: Some(1),
             active_mode: Some(LoadBenchmarkMode::ContentionMutex),
+            active_sympathy_mode: None,
             queued_count: 2,
             max_queue_depth: MAX_QUEUE_DEPTH,
             spectator_count: 1,
@@ -864,6 +886,12 @@ fn oracle_8_typescript_export_completeness_and_parity() {
         "RunTerminationReason.ts",
         "ServerEnvelope.ts",
         "ServerMessage.ts",
+        "SympathyExperimentMode.ts",
+        "SympathyHalfMetrics.ts",
+        "SympathyJobRequest.ts",
+        "SympathyPhase.ts",
+        "SympathyProgressTick.ts",
+        "SympathyRunSummary.ts",
         "TelemetrySnapshot.ts",
         "TraceLevel.ts",
         "TraceLogEvent.ts",
@@ -896,7 +924,7 @@ fn oracle_8_typescript_export_completeness_and_parity() {
     let expected_owned: BTreeSet<String> = expected_files.iter().map(|s| (*s).to_owned()).collect();
     assert_eq!(
         actual_files, expected_owned,
-        "exported TS bindings must match exact 17 Phase 1 wire types"
+        "exported TS bindings must match exact 23 Phase 1 + Sympathy wire types"
     );
 
     let client_msg_ts =
@@ -936,4 +964,293 @@ fn oracle_8_typescript_export_completeness_and_parity() {
     }
 
     let _ = fs::remove_dir_all(&out_dir);
+}
+
+#[test]
+fn oracle_9_sympathy_protocol_contracts_and_validation() {
+    // 1. Valid False Sharing and AoS vs SoA ingress decoding at min/max boundaries.
+    let fs_valid = ClientEnvelope {
+        v: PROTOCOL_VERSION,
+        msg: ClientMessage::SubmitSympathyJob(SympathyJobRequest::FalseSharing {
+            threads: SYMPATHY_MIN_THREADS,
+            iterations_per_thread: SYMPATHY_MIN_ITERS_PER_THREAD,
+        }),
+    };
+    let decoded_fs =
+        decode_client_frame(&serde_json::to_vec(&fs_valid).expect("encode fs")).expect("decode fs");
+    assert_eq!(
+        decoded_fs,
+        ValidatedClientCommand::SubmitSympathyJob(ValidatedSympathyJob::FalseSharing {
+            threads: SYMPATHY_MIN_THREADS,
+            iterations_per_thread: SYMPATHY_MIN_ITERS_PER_THREAD,
+        })
+    );
+
+    let aos_valid = ClientEnvelope {
+        v: PROTOCOL_VERSION,
+        msg: ClientMessage::SubmitSympathyJob(SympathyJobRequest::AosVsSoa {
+            entity_count: SYMPATHY_MAX_ENTITIES,
+            passes: SYMPATHY_MAX_PASSES,
+        }),
+    };
+    let decoded_aos = decode_client_frame(&serde_json::to_vec(&aos_valid).expect("encode aos"))
+        .expect("decode aos");
+    assert_eq!(
+        decoded_aos,
+        ValidatedClientCommand::SubmitSympathyJob(ValidatedSympathyJob::AosVsSoa {
+            entity_count: SYMPATHY_MAX_ENTITIES,
+            passes: SYMPATHY_MAX_PASSES,
+        })
+    );
+
+    // 2. Reject unknown fields & cross-mode fields strictly on tagged SympathyJobRequest.
+    let unknown_field = br#"{"v":1,"msg":{"type":"submit_sympathy_job","payload":{"mode":"false_sharing","threads":4,"iterations_per_thread":1000000,"evil":true}}}"#;
+    assert_eq!(
+        decode_client_frame(unknown_field),
+        Err(ProtocolError::MalformedJson)
+    );
+    let cross_mode_field = br#"{"v":1,"msg":{"type":"submit_sympathy_job","payload":{"mode":"false_sharing","threads":4,"iterations_per_thread":1000000,"entity_count":65536}}}"#;
+    assert_eq!(
+        decode_client_frame(cross_mode_field),
+        Err(ProtocolError::MalformedJson)
+    );
+
+    // 3. Reject every out-of-bounds parameter cleanly.
+    let bad_requests = [
+        (
+            SympathyJobRequest::FalseSharing {
+                threads: SYMPATHY_MIN_THREADS - 1,
+                iterations_per_thread: SYMPATHY_MIN_ITERS_PER_THREAD,
+            },
+            "threads",
+        ),
+        (
+            SympathyJobRequest::FalseSharing {
+                threads: SYMPATHY_MAX_THREADS + 1,
+                iterations_per_thread: SYMPATHY_MIN_ITERS_PER_THREAD,
+            },
+            "threads",
+        ),
+        (
+            SympathyJobRequest::FalseSharing {
+                threads: 4,
+                iterations_per_thread: SYMPATHY_MIN_ITERS_PER_THREAD - 1,
+            },
+            "iterations_per_thread",
+        ),
+        (
+            SympathyJobRequest::FalseSharing {
+                threads: 4,
+                iterations_per_thread: SYMPATHY_MAX_ITERS_PER_THREAD + 1,
+            },
+            "iterations_per_thread",
+        ),
+        (
+            SympathyJobRequest::AosVsSoa {
+                entity_count: SYMPATHY_MIN_ENTITIES - 1,
+                passes: 4,
+            },
+            "entity_count",
+        ),
+        (
+            SympathyJobRequest::AosVsSoa {
+                entity_count: SYMPATHY_MAX_ENTITIES + 1,
+                passes: 4,
+            },
+            "entity_count",
+        ),
+        (
+            SympathyJobRequest::AosVsSoa {
+                entity_count: SYMPATHY_MIN_ENTITIES,
+                passes: SYMPATHY_MIN_PASSES - 1,
+            },
+            "passes",
+        ),
+        (
+            SympathyJobRequest::AosVsSoa {
+                entity_count: SYMPATHY_MIN_ENTITIES,
+                passes: SYMPATHY_MAX_PASSES + 1,
+            },
+            "passes",
+        ),
+    ];
+
+    for (req, expected_field) in bad_requests {
+        let raw = serde_json::to_vec(&ClientEnvelope {
+            v: PROTOCOL_VERSION,
+            msg: ClientMessage::SubmitSympathyJob(req),
+        })
+        .expect("serialize bad req");
+        assert!(
+            matches!(
+                decode_client_frame(&raw),
+                Err(ProtocolError::FieldOutOfBounds { field, .. }) if field == expected_field
+            ),
+            "expected FieldOutOfBounds on {expected_field}"
+        );
+    }
+
+    // 4. ServerMessage::QueueStatus with active_sympathy_mode encodes cleanly.
+    let mut buf = Vec::new();
+    let sympathy_queue = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 10,
+        ts_ms: 1_700_000_000_000,
+        msg: ServerMessage::QueueStatus(QueueStatusSnapshot {
+            active_job_id: Some(42),
+            active_mode: None,
+            active_sympathy_mode: Some(SympathyExperimentMode::AosVsSoa),
+            queued_count: 1,
+            max_queue_depth: MAX_QUEUE_DEPTH,
+            spectator_count: 3,
+            your_job_id: Some(42),
+            your_position: Some(0),
+        }),
+    };
+    encode_server_frame(&sympathy_queue, &mut buf).expect("sympathy queue encodes");
+
+    // 5. SympathyProgress and SympathyCompleted round-trip & validation bounds.
+    let progress = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 11,
+        ts_ms: 1_700_000_000_150,
+        msg: ServerMessage::SympathyProgress(SympathyProgressTick {
+            job_id: 42,
+            mode: SympathyExperimentMode::FalseSharing,
+            phase: SympathyPhase::Baseline,
+            elapsed_ms: 150,
+            progress_pct: 50,
+            ops_completed: 2_000_000,
+        }),
+    };
+    encode_server_frame(&progress, &mut buf).expect("sympathy progress encodes");
+
+    let mut bad_progress = progress.clone();
+    if let ServerMessage::SympathyProgress(ref mut p) = bad_progress.msg {
+        p.progress_pct = 101;
+    }
+    assert!(matches!(
+        validate_server_envelope(&bad_progress),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "progress_pct",
+            ..
+        })
+    ));
+
+    let half = SympathyHalfMetrics {
+        elapsed_us: 12_500,
+        total_ops: 40_000_000,
+        ops_per_sec: 3_200_000_000,
+        ns_per_op_x100: 31,
+        bytes_processed: 320_000_000,
+        cache_line_util_pct: 25,
+        checksum: 40_000_000,
+        terminated_reason: RunTerminationReason::Completed,
+    };
+    let summary = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 12,
+        ts_ms: 1_700_000_000_500,
+        msg: ServerMessage::SympathyCompleted(SympathyRunSummary {
+            job_id: 42,
+            mode: SympathyExperimentMode::FalseSharing,
+            effective_threads: 4,
+            host_available_parallelism: 2,
+            elapsed_ms: 350,
+            terminated_reason: RunTerminationReason::Completed,
+            baseline: half,
+            optimized: SympathyHalfMetrics {
+                elapsed_us: 3_100,
+                ns_per_op_x100: 8,
+                cache_line_util_pct: 100,
+                ..half
+            },
+            speedup_x100: 388,
+            alloc_bytes_delta: 0,
+            alloc_count_delta: 0,
+        }),
+    };
+    encode_server_frame(&summary, &mut buf).expect("sympathy summary encodes");
+    let decoded_summary: ServerEnvelope =
+        serde_json::from_slice(&buf).expect("round-trip sympathy summary");
+    assert_eq!(decoded_summary, summary);
+
+    let mut bad_speedup = summary.clone();
+    if let ServerMessage::SympathyCompleted(ref mut s) = bad_speedup.msg {
+        s.speedup_x100 = SYMPATHY_MAX_SPEEDUP_X100 + 1;
+    }
+    assert!(matches!(
+        validate_server_envelope(&bad_speedup),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "speedup_x100",
+            ..
+        })
+    ));
+
+    // Additional egress validation boundaries for SympathyProgress & SympathyCompleted.
+    let mut bad_prog_elapsed = progress.clone();
+    if let ServerMessage::SympathyProgress(ref mut p) = bad_prog_elapsed.msg {
+        p.elapsed_ms = MAX_LOAD_DURATION_MS + 1;
+    }
+    assert!(matches!(
+        validate_server_envelope(&bad_prog_elapsed),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "elapsed_ms",
+            ..
+        })
+    ));
+
+    for (mutate, expected_field) in [
+        (
+            Box::new(|s: &mut SympathyRunSummary| s.effective_threads = 0)
+                as Box<dyn Fn(&mut SympathyRunSummary)>,
+            "effective_threads",
+        ),
+        (
+            Box::new(|s: &mut SympathyRunSummary| s.effective_threads = SYMPATHY_MAX_THREADS + 1),
+            "effective_threads",
+        ),
+        (
+            Box::new(|s: &mut SympathyRunSummary| s.host_available_parallelism = 0),
+            "host_available_parallelism",
+        ),
+        (
+            Box::new(|s: &mut SympathyRunSummary| s.elapsed_ms = MAX_LOAD_DURATION_MS + 1),
+            "elapsed_ms",
+        ),
+        (
+            Box::new(|s: &mut SympathyRunSummary| s.alloc_bytes_delta = i64::MIN),
+            "alloc_bytes_delta",
+        ),
+        (
+            Box::new(|s: &mut SympathyRunSummary| s.baseline.cache_line_util_pct = 0),
+            "cache_line_util_pct",
+        ),
+        (
+            Box::new(|s: &mut SympathyRunSummary| s.optimized.cache_line_util_pct = 101),
+            "cache_line_util_pct",
+        ),
+    ] {
+        let mut mutated = summary.clone();
+        if let ServerMessage::SympathyCompleted(ref mut s) = mutated.msg {
+            mutate(s);
+        }
+        assert!(
+            matches!(
+                validate_server_envelope(&mutated),
+                Err(ProtocolError::FieldOutOfBounds { field, .. }) if field == expected_field
+            ),
+            "expected FieldOutOfBounds on {expected_field}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "run explicitly to sync generated TS bindings into web-ui/src/generated/protocol"]
+fn sync_ts_bindings_to_web_ui() {
+    let target_dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../web-ui/src/generated/protocol");
+    fs::create_dir_all(&target_dir).expect("create generated protocol dir");
+    ClientEnvelope::export_all_to(&target_dir).expect("export ClientEnvelope");
+    ServerEnvelope::export_all_to(&target_dir).expect("export ServerEnvelope");
 }

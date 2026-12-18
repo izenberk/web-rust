@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use content_store::{ContentStore, MAX_ADMIN_FORM_BYTES};
 use lab_loadtest::LoadArena;
+use lab_sympathy::SympathyArena;
 use protocol_schema::{PROTOCOL_VERSION, TraceLogEvent};
 use serde::Serialize;
 use tokio::net::TcpListener;
@@ -190,6 +191,28 @@ impl RunningServer {
         workload_handle: tokio::runtime::Handle,
         trace_tx: broadcast::Sender<TraceLogEvent>,
     ) -> Result<Self, ServerControlError> {
+        let sympathy_arena = Arc::new(SympathyArena::new()?);
+        Self::spawn_with_arenas(
+            config,
+            arena,
+            sympathy_arena,
+            alloc_snapshot,
+            workload_handle,
+            trace_tx,
+        )
+        .await
+    }
+
+    /// Validates `config`, binds the TCP listener, and spawns the server using caller-provided
+    /// pre-allocated [`LoadArena`] and [`SympathyArena`] instances.
+    pub async fn spawn_with_arenas(
+        config: ServerConfig,
+        arena: Arc<LoadArena>,
+        sympathy_arena: Arc<SympathyArena>,
+        alloc_snapshot: AllocSnapshotFn,
+        workload_handle: tokio::runtime::Handle,
+        trace_tx: broadcast::Sender<TraceLogEvent>,
+    ) -> Result<Self, ServerControlError> {
         config.validate()?;
 
         let bind_addr = config.bind_addr;
@@ -212,6 +235,7 @@ impl RunningServer {
         let (hub, dispatch_rx) = ControlHub::new(
             config,
             arena,
+            sympathy_arena,
             content_store,
             alloc_snapshot,
             trace_tx,
@@ -260,8 +284,8 @@ impl RunningServer {
 
     /// Cooperatively stops any active workload, closes WebSocket viewers, and awaits all tasks.
     pub async fn shutdown(self) {
-        self.hub.cancel_active_for_shutdown();
         let _ = self.shutdown_tx.send(true);
+        self.hub.cancel_active_for_shutdown();
         let _ = self.server_task.await;
         let _ = self.telemetry_task.await;
         let _ = self.workload_task.await;

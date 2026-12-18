@@ -120,8 +120,8 @@ export const PROJECT_OVERVIEW: ProjectOverviewConfig = {
     {
       code: "02",
       title: "Mechanical Sympathy Lab",
-      status: "phase2",
-      badge: "PLANNED • PHASE 2",
+      status: "live",
+      badge: "LIVE • PHASE 2",
       summary:
         "Hardware-level microbenchmarks visualizing CPU L1/L2 cache-line contention (MESI invalidation) and memory-layout prefetch/SIMD throughput differences.",
       highlights: [

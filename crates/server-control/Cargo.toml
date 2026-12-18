@@ -13,6 +13,7 @@ content-store = { path = "../content-store" }
 futures-util.workspace = true
 hmac.workspace = true
 lab-loadtest = { path = "../lab-loadtest" }
+lab-sympathy = { path = "../lab-sympathy" }
 protocol-schema = { path = "../protocol-schema" }
 rust-embed.workspace = true
 serde.workspace = true

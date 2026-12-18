@@ -3,7 +3,10 @@
 use std::collections::{HashMap, VecDeque};
 use std::net::IpAddr;
 
-use protocol_schema::{MAX_SAFE_JS_INT, QueueStatusSnapshot, RejectionCode, ValidatedLoadJob};
+use protocol_schema::{
+    LoadBenchmarkMode, MAX_SAFE_JS_INT, QueueStatusSnapshot, RejectionCode, SympathyExperimentMode,
+    ValidatedLoadJob, ValidatedSympathyJob,
+};
 
 use crate::{
     MAX_CONCURRENT_VIEWERS, MAX_CONNECTIONS_PER_IP, MAX_QUEUE_DEPTH, MAX_RATE_LIMIT_ENTRIES,
@@ -22,13 +25,40 @@ pub enum ConnectionRejectReason {
     PerIpLimitReached,
 }
 
-/// Active or waiting Load Arena job owned by a specific connection and client IP.
+/// Discriminated workload job arbitrated by the shared single-active-job FIFO scheduler.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WorkloadJob {
+    Load(ValidatedLoadJob),
+    Sympathy(ValidatedSympathyJob),
+}
+
+impl WorkloadJob {
+    /// Load Arena benchmark mode, if this is a Load Arena job.
+    #[must_use]
+    pub const fn load_mode(&self) -> Option<LoadBenchmarkMode> {
+        match self {
+            Self::Load(job) => Some(job.mode()),
+            Self::Sympathy(_) => None,
+        }
+    }
+
+    /// Mechanical Sympathy Lab experiment mode, if this is a Sympathy Lab job.
+    #[must_use]
+    pub const fn sympathy_mode(&self) -> Option<SympathyExperimentMode> {
+        match self {
+            Self::Load(_) => None,
+            Self::Sympathy(job) => Some(job.mode()),
+        }
+    }
+}
+
+/// Active or waiting workload job owned by a specific connection and client IP.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct QueuedJob {
     pub job_id: u64,
     pub owner_conn: ConnectionId,
     pub owner_ip: IpAddr,
-    pub job: ValidatedLoadJob,
+    pub job: WorkloadJob,
 }
 
 /// Deterministic outcome of [`Scheduler::submit_job`].
@@ -154,6 +184,18 @@ impl Scheduler {
         job: ValidatedLoadJob,
         now_ms: u64,
     ) -> SubmitOutcome {
+        self.submit_workload_job(conn_id, ip, WorkloadJob::Load(job), now_ms)
+    }
+
+    /// Attempts to start or enqueue any validated workload job (Load Arena or Sympathy Lab)
+    /// inside the single shared global FIFO queue for `(conn_id, ip)` at `now_ms`.
+    pub fn submit_workload_job(
+        &mut self,
+        conn_id: ConnectionId,
+        ip: IpAddr,
+        job: WorkloadJob,
+        now_ms: u64,
+    ) -> SubmitOutcome {
         let canonical = ip.to_canonical();
         if self.connections.get(&conn_id) != Some(&canonical) {
             return SubmitOutcome::Rejected {
@@ -274,7 +316,8 @@ impl Scheduler {
     pub fn queue_status_for(&self, ip: IpAddr) -> QueueStatusSnapshot {
         let canonical = ip.to_canonical();
         let active_job_id = self.active.map(|a| a.job_id);
-        let active_mode = self.active.map(|a| a.job.mode());
+        let active_mode = self.active.and_then(|a| a.job.load_mode());
+        let active_sympathy_mode = self.active.and_then(|a| a.job.sympathy_mode());
         let queued_count = self.waiting.len().min(usize::from(u16::MAX)) as u16;
         let max_queue_depth = self.max_queue_depth.min(usize::from(u16::MAX)) as u16;
         let spectator_count = self.connections.len().min(u32::MAX as usize) as u32;
@@ -300,6 +343,7 @@ impl Scheduler {
         QueueStatusSnapshot {
             active_job_id,
             active_mode,
+            active_sympathy_mode,
             queued_count,
             max_queue_depth,
             spectator_count,
