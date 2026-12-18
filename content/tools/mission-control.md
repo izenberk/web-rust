@@ -3,7 +3,7 @@ slug: mission-control
 category: platform
 name: Systems Mission Control & Lab Architecture
 tagline: Dual-runtime Rust 2024 web server powering this editorial platform, the isolated /lab benchmark arena, and automated Pull-Only CI/CD.
-version: 1.0.1
+version: 1.1.0
 summary: Architecture, dual-runtime isolation boundaries, WebSocket protocol limits, embedded Global Agent Skills distribution, and Zero-SSH Pull-Only CI/CD specification for izenberk.com.
 install_snippet: ./scripts/quality-gates.sh
 sort_order: 30

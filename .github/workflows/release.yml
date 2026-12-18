@@ -104,7 +104,7 @@ jobs:
           SMOKE_DATA_DIR="$(mktemp -d)"
           (
             cd /tmp
-            APP_HOST=127.0.0.1 APP_PORT="${SMOKE_PORT}" CONTENT_DATA_DIR="${SMOKE_DATA_DIR}" "${GITHUB_WORKSPACE}/${BIN_SRC}" &
+            APP_HOST=127.0.0.1 APP_PORT="${SMOKE_PORT}" CONTENT_DATA_DIR="${SMOKE_DATA_DIR}/articles" WAL_DATA_DIR="${SMOKE_DATA_DIR}/wal" "${GITHUB_WORKSPACE}/${BIN_SRC}" &
             APP_PID=$!
             trap 'kill "${APP_PID}" 2>/dev/null || true; wait "${APP_PID}" 2>/dev/null || true; rm -rf "${SMOKE_DATA_DIR}"' EXIT
             for _ in $(seq 1 25); do
