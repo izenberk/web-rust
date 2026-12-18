@@ -14,7 +14,7 @@ sort_order: 30
 `izenberk.com` runs as a single static `x86_64-unknown-linux-musl` binary containing two isolated Tokio runtimes:
 
 - **`rt-control`:** Serves SSR HTML from a lock-free `ArcSwap` snapshot, compile-time embedded `SKILL.md` previews, `/downloads/*` Global Agent Skills bundles (`~24 KiB` total; `arlog` binaries install directly from GitHub Releases), `/health`/`/healthz`, and the `/ws` `10 Hz` telemetry hub (isolated exclusively to `/lab`).
-- **`rt-workload`:** Executes CPU-intensive contention/serialization benchmarks (`lab-loadtest`) and Mechanical Sympathy cache-line/layout paired A/B showdowns (`lab-sympathy`, `32 MiB` pre-allocated arena) under a shared global `1`-active-job FIFO queue and `5 s` hard execution timeout, alongside a dedicated serialized Binary WAL I/O worker lane (`lab-storage`, IEEE CRC32 + `8,192`-bit Bloom filter + `2 MiB` rotating disk ring + isolated fault-replay simulator).
+- **`rt-workload`:** Executes CPU-intensive contention/serialization benchmarks (`lab-loadtest`) and Mechanical Sympathy cache-line/layout paired A/B showdowns (`lab-sympathy`, `32 MiB` pre-allocated arena) under a shared global `1`-active-job FIFO queue and `5 s` hard execution timeout, alongside a dedicated serialized Binary WAL I/O worker lane (`lab-storage`, IEEE CRC32 + `8,192`-bit Bloom filter + `2 MiB` rotating disk ring + isolated fault-replay simulator) and a dedicated auto-pausing 5-node deterministic Raft consensus lane (`lab-consensus`, discrete `10 ms` virtual clock + 3-vs-2 partition/rollback + isolated 64-bit seed replay).
 
 ## Fail-Closed Production Guardrails
 

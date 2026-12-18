@@ -18,6 +18,7 @@ pub mod editorial;
 pub mod error;
 pub mod hub;
 pub mod ip;
+pub mod raft_worker;
 pub mod runtime;
 pub mod scheduler;
 pub mod server;
@@ -85,6 +86,21 @@ pub const WAL_WRITE_RATE_LIMIT_MS: u64 = 1_000;
 /// Per-IP cooldown for Binary WAL lookups, frame inspections, and fault simulations (`250 ms`).
 pub const WAL_READ_RATE_LIMIT_MS: u64 = 250;
 
+/// Bounded request channel capacity for the dedicated serialized Raft Consensus worker lane.
+pub const RAFT_CHANNEL_CAPACITY: usize = 32;
+
+/// Live Raft cluster broadcast cadence when `>= 1` viewer is connected (`100 ms` / `10 Hz`).
+pub const RAFT_BROADCAST_INTERVAL_MS: u64 = 100;
+
+/// Per-IP cooldown for live Raft chaos/propose actions (`500 ms`).
+pub const RAFT_ACTION_RATE_LIMIT_MS: u64 = 500;
+
+/// Per-IP cooldown for shared Raft cluster resets (`2,000 ms`).
+pub const RAFT_RESET_RATE_LIMIT_MS: u64 = 2_000;
+
+/// Per-IP cooldown for private isolated deterministic Raft replays (`1,000 ms`).
+pub const RAFT_REPLAY_RATE_LIMIT_MS: u64 = 1_000;
+
 /// Maximum permitted relative URL path byte length for embedded static UI assets.
 pub const MAX_ASSET_PATH_BYTES: usize = 256;
 
@@ -102,6 +118,7 @@ pub use editorial::{ADMIN_CSP, EDITORIAL_CSP};
 pub use error::ServerControlError;
 pub use hub::{AllocSnapshotFn, ControlHub};
 pub use ip::{ForwardingHeaders, IpCidr, extract_client_ip, extract_client_ip_from_headers};
+pub use raft_worker::{RaftCommand, RaftLimitKind, RaftRateLimiter, RaftWorkItem};
 pub use runtime::DualRuntime;
 pub use scheduler::{
     CancelOutcome, ConnectionId, ConnectionRejectReason, QueuedJob, Scheduler, SubmitOutcome,

@@ -13,6 +13,7 @@ axum.workspace = true
 content-store = { path = "../content-store" }
 futures-util.workspace = true
 hmac.workspace = true
+lab-consensus = { path = "../lab-consensus" }
 lab-loadtest = { path = "../lab-loadtest" }
 lab-storage = { path = "../lab-storage" }
 lab-sympathy = { path = "../lab-sympathy" }

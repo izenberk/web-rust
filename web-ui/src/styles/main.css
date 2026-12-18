@@ -1364,6 +1364,126 @@ select:focus-visible,
   }
 }
 
+/* Module 04: Raft Chaos Consensus Lab */
+.raft-topology-canvas {
+  height: 290px;
+}
+
+.raft-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.7rem;
+  margin-top: 0.55rem;
+}
+
+.raft-legend-chip {
+  padding: 0.14rem 0.45rem;
+  border-radius: 4px;
+  font-weight: 600;
+  border: 1px solid transparent;
+}
+
+.raft-chip-leader {
+  background: rgba(16, 185, 129, 0.2);
+  color: #34d399;
+  border-color: rgba(16, 185, 129, 0.4);
+}
+
+.raft-chip-candidate {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fbbf24;
+  border-color: rgba(245, 158, 11, 0.4);
+}
+
+.raft-chip-follower {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+.raft-chip-dead {
+  background: rgba(244, 63, 94, 0.2);
+  color: #fda4af;
+  border-color: rgba(244, 63, 94, 0.4);
+}
+
+.raft-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
+}
+
+.raft-inline-form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border);
+}
+
+.raft-reset-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.65rem;
+  padding-top: 0.55rem;
+  border-top: 1px solid var(--border);
+}
+
+.raft-seed-field {
+  flex: 1 1 auto;
+}
+
+.raft-row-leader {
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.raft-row-dead {
+  opacity: 0.62;
+}
+
+.raft-log-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.raft-entry-chip {
+  display: inline-block;
+  padding: 0.12rem 0.42rem;
+  border-radius: 4px;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.raft-entry-committed {
+  background: rgba(16, 185, 129, 0.16);
+  color: #34d399;
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.raft-entry-uncommitted {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.4);
+}
+
+.raft-events-wrap {
+  max-height: 360px;
+  overflow: auto;
+}
+
+@media (max-width: 640px) {
+  .raft-action-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .raft-reset-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
 /* Responsive Breakpoints (1080px, 980px, 640px, 480px, coarse touch) */
 @media (max-width: 1080px) {
   .arena-top-grid {

@@ -15,7 +15,7 @@ use lab_sympathy::{
     config::{MIN_PER_HALF_TIMEOUT_MS, MIN_PROGRESS_INTERVAL_MS},
 };
 use protocol_schema::{
-    LoadProgressTick, MAX_SAFE_JS_INT, QueueStatusSnapshot, RejectionCode,
+    LoadProgressTick, MAX_SAFE_JS_INT, QueueStatusSnapshot, RaftStateSnapshot, RejectionCode,
     SYMPATHY_HALF_TIMEOUT_MS, SYMPATHY_MIN_THREADS, ServerMessage, SympathyProgressTick,
     TelemetrySnapshot, TraceLogEvent, ValidatedLoadJob, ValidatedSympathyJob, WalStateSnapshot,
 };
@@ -25,12 +25,13 @@ use tokio::time::MissedTickBehavior;
 
 use crate::admin_auth::AdminAuthConfig;
 use crate::config::ServerConfig;
+use crate::raft_worker::{RaftCommand, RaftRateLimiter, RaftWorkItem};
 use crate::scheduler::{
     CancelOutcome, ConnectionId, ConnectionRejectReason, QueuedJob, Scheduler, SubmitOutcome,
     WorkloadJob,
 };
 use crate::wal_worker::{WalCommand, WalRateLimiter, WalWorkItem};
-use crate::{WAL_CHANNEL_CAPACITY, WORKLOAD_DISPATCH_CAPACITY};
+use crate::{RAFT_CHANNEL_CAPACITY, WAL_CHANNEL_CAPACITY, WORKLOAD_DISPATCH_CAPACITY};
 
 /// Injectable lock-free heap snapshot provider (wraps [`telemetry_alloc::TrackingAllocator::snapshot`]).
 pub type AllocSnapshotFn = Arc<dyn Fn() -> AllocSnapshot + Send + Sync>;
@@ -60,6 +61,11 @@ pub struct ControlHub {
     wal_snapshot_tx: watch::Sender<(u64, WalStateSnapshot)>,
     wal_tx: mpsc::Sender<WalWorkItem>,
     wal_rate_limiter: Mutex<WalRateLimiter>,
+    raft_snapshot: Arc<ArcSwap<RaftStateSnapshot>>,
+    raft_snapshot_tx: watch::Sender<(u64, RaftStateSnapshot)>,
+    raft_tx: mpsc::Sender<RaftWorkItem>,
+    raft_rate_limiter: Mutex<RaftRateLimiter>,
+    viewers_active_tx: watch::Sender<bool>,
     queue_gen_tx: watch::Sender<u64>,
     trace_tx: broadcast::Sender<TraceLogEvent>,
     dispatch_tx: mpsc::Sender<QueuedJob>,
@@ -67,16 +73,18 @@ pub struct ControlHub {
 }
 
 impl ControlHub {
-    /// Constructs a new [`ControlHub`] and returns the bounded workload dispatch and WAL I/O
-    /// receivers consumed by [`run_workload_coordinator`] and `run_wal_worker`.
+    /// Constructs a new [`ControlHub`] and returns the bounded workload dispatch, WAL I/O,
+    /// and Raft Consensus receivers consumed by `run_workload_coordinator`, `run_wal_worker`,
+    /// and `run_raft_worker`.
     #[must_use]
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
     pub fn new(
         config: ServerConfig,
         arena: Arc<LoadArena>,
         sympathy_arena: Arc<SympathyArena>,
         content_store: Arc<ContentStore>,
         initial_wal_snapshot: WalStateSnapshot,
+        initial_raft_snapshot: RaftStateSnapshot,
         alloc_snapshot: AllocSnapshotFn,
         trace_tx: broadcast::Sender<TraceLogEvent>,
         shutdown_rx: watch::Receiver<bool>,
@@ -84,6 +92,8 @@ impl ControlHub {
         Arc<Self>,
         mpsc::Receiver<QueuedJob>,
         mpsc::Receiver<WalWorkItem>,
+        mpsc::Receiver<RaftWorkItem>,
+        watch::Receiver<bool>,
     ) {
         let scheduler = Scheduler::new(
             config.max_viewers,
@@ -97,6 +107,10 @@ impl ControlHub {
         let wal_snapshot = Arc::new(ArcSwap::from_pointee(initial_wal_snapshot.clone()));
         let (wal_snapshot_tx, _) = watch::channel((0u64, initial_wal_snapshot));
         let (wal_tx, wal_rx) = mpsc::channel(WAL_CHANNEL_CAPACITY);
+        let raft_snapshot = Arc::new(ArcSwap::from_pointee(initial_raft_snapshot.clone()));
+        let (raft_snapshot_tx, _) = watch::channel((0u64, initial_raft_snapshot));
+        let (raft_tx, raft_rx) = mpsc::channel(RAFT_CHANNEL_CAPACITY);
+        let (viewers_active_tx, viewers_active_rx) = watch::channel(false);
         let (queue_gen_tx, _) = watch::channel(0u64);
         let (dispatch_tx, dispatch_rx) = mpsc::channel(WORKLOAD_DISPATCH_CAPACITY);
 
@@ -118,13 +132,18 @@ impl ControlHub {
             wal_snapshot_tx,
             wal_tx,
             wal_rate_limiter: Mutex::new(WalRateLimiter::default()),
+            raft_snapshot,
+            raft_snapshot_tx,
+            raft_tx,
+            raft_rate_limiter: Mutex::new(RaftRateLimiter::default()),
+            viewers_active_tx,
             queue_gen_tx,
             trace_tx,
             dispatch_tx,
             shutdown_rx,
         });
 
-        (hub, dispatch_rx, wal_rx)
+        (hub, dispatch_rx, wal_rx, raft_rx, viewers_active_rx)
     }
 
     /// Returns a reference to the validated server configuration.
@@ -190,6 +209,14 @@ impl ControlHub {
                     mailbox_dropped,
                 },
             );
+            let _ = self.viewers_active_tx.send_if_modified(|active| {
+                if !*active {
+                    *active = true;
+                    true
+                } else {
+                    false
+                }
+            });
         }
         self.bump_queue_gen();
     }
@@ -199,6 +226,15 @@ impl ControlHub {
         {
             let mut viewers = lock_unpoisoned(&self.viewers);
             viewers.remove(&conn_id);
+            let has_viewers = !viewers.is_empty();
+            let _ = self.viewers_active_tx.send_if_modified(|active| {
+                if *active != has_viewers {
+                    *active = has_viewers;
+                    true
+                } else {
+                    false
+                }
+            });
         }
 
         let cancelled_job = {
@@ -469,6 +505,103 @@ impl ControlHub {
                 );
             }
             Err(mpsc::error::TrySendError::Closed(())) => {
+                self.send_direct(
+                    conn_id,
+                    ServerMessage::JobRejected {
+                        code: RejectionCode::ServerBusy,
+                        retry_after_ms: None,
+                    },
+                );
+            }
+        }
+    }
+
+    /// Returns the latest lock-free Raft cluster snapshot (zero contention on `rt-control`).
+    #[must_use]
+    pub fn latest_raft_snapshot(&self) -> RaftStateSnapshot {
+        (**self.raft_snapshot.load()).clone()
+    }
+
+    /// Subscribes to latest-wins Raft snapshot broadcasts (`10 Hz` while viewers are active).
+    #[must_use]
+    pub fn subscribe_raft_snapshot(&self) -> watch::Receiver<(u64, RaftStateSnapshot)> {
+        self.raft_snapshot_tx.subscribe()
+    }
+
+    /// Atomically publishes a fresh Raft cluster snapshot to `ArcSwap` and all `/lab` spectators.
+    pub fn publish_raft_snapshot(&self, snapshot: RaftStateSnapshot) {
+        self.raft_snapshot.store(Arc::new(snapshot.clone()));
+        self.raft_snapshot_tx.send_modify(|(generation, slot)| {
+            *generation = generation.wrapping_add(1);
+            *slot = snapshot;
+        });
+    }
+
+    /// Validates per-IP Raft cooldown and dispatches a validated Raft command onto the dedicated
+    /// serialized consensus worker lane on `rt-workload`.
+    pub fn handle_raft_command(&self, conn_id: ConnectionId, ip: IpAddr, cmd: RaftCommand) {
+        if *self.shutdown_rx.borrow() {
+            self.send_direct(
+                conn_id,
+                ServerMessage::JobRejected {
+                    code: RejectionCode::ServerBusy,
+                    retry_after_ms: None,
+                },
+            );
+            return;
+        }
+
+        let now_ms = self.uptime_ms();
+        let kind = cmd.limit_kind();
+
+        // Single atomic critical section prevents TOCTOU cooldown bypass across concurrent
+        // connections from the same IP and guarantees we drop `raft_rate_limiter` BEFORE
+        // acquiring `viewers` in `send_direct` (strict lock ordering).
+        enum RaftReserveOutcome<'a> {
+            Reserved(mpsc::Permit<'a, RaftWorkItem>),
+            RateLimited(u32),
+            QueueFull,
+            Closed,
+        }
+
+        let outcome = {
+            let mut limiter = lock_unpoisoned(&self.raft_rate_limiter);
+            match limiter.check(ip, now_ms, kind) {
+                Err(retry_after_ms) => RaftReserveOutcome::RateLimited(retry_after_ms),
+                Ok(()) => match self.raft_tx.try_reserve() {
+                    Ok(permit) => {
+                        limiter.record(ip, now_ms, kind);
+                        RaftReserveOutcome::Reserved(permit)
+                    }
+                    Err(mpsc::error::TrySendError::Full(())) => RaftReserveOutcome::QueueFull,
+                    Err(mpsc::error::TrySendError::Closed(())) => RaftReserveOutcome::Closed,
+                },
+            }
+        };
+
+        match outcome {
+            RaftReserveOutcome::Reserved(permit) => {
+                permit.send(RaftWorkItem { conn_id, cmd });
+            }
+            RaftReserveOutcome::RateLimited(retry_after_ms) => {
+                self.send_direct(
+                    conn_id,
+                    ServerMessage::JobRejected {
+                        code: RejectionCode::RateLimited,
+                        retry_after_ms: Some(retry_after_ms),
+                    },
+                );
+            }
+            RaftReserveOutcome::QueueFull => {
+                self.send_direct(
+                    conn_id,
+                    ServerMessage::JobRejected {
+                        code: RejectionCode::QueueFull,
+                        retry_after_ms: None,
+                    },
+                );
+            }
+            RaftReserveOutcome::Closed => {
                 self.send_direct(
                     conn_id,
                     ServerMessage::JobRejected {

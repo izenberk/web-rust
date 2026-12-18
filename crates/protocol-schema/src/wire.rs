@@ -14,6 +14,12 @@ use crate::constants::{
     SYMPATHY_MIN_ITERS_PER_THREAD, SYMPATHY_MIN_PASSES, SYMPATHY_MIN_THREADS,
 };
 use crate::error::ProtocolError;
+use crate::raft::{
+    RaftActionAck, RaftChaosAction, RaftReplayOutcome, RaftReplayRequest, RaftResetRequest,
+    RaftStateSnapshot, StrictRaftChaosAction, StrictRaftReplayRequest, ValidatedRaftAction,
+    ValidatedRaftReplay, ValidatedRaftReset, validate_raft_action_ack,
+    validate_raft_replay_outcome, validate_raft_snapshot,
+};
 use crate::wal::{
     ValidatedWalAppend, ValidatedWalFaultSim, ValidatedWalInspectFrame, ValidatedWalLookup,
     WalAppendOutcome, WalAppendRequest, WalFaultSimRequest, WalFaultSimulation, WalFrameDetail,
@@ -48,6 +54,9 @@ pub enum ClientMessage {
     WalLookup(WalLookupRequest),
     WalInspectFrame(WalInspectFrameRequest),
     WalSimulateFault(WalFaultSimRequest),
+    RaftAction(RaftChaosAction),
+    RaftReset(RaftResetRequest),
+    RaftReplay(RaftReplayRequest),
 }
 
 /// Unvalidated Load Arena job parameters as decoded from client JSON.
@@ -286,6 +295,9 @@ pub enum ValidatedClientCommand {
     WalLookup(ValidatedWalLookup),
     WalInspectFrame(ValidatedWalInspectFrame),
     WalSimulateFault(ValidatedWalFaultSim),
+    RaftAction(ValidatedRaftAction),
+    RaftReset(ValidatedRaftReset),
+    RaftReplay(ValidatedRaftReplay),
 }
 
 /// Top-level versioned envelope sent from Control Plane -> Browser.
@@ -333,6 +345,9 @@ pub enum ServerMessage {
     WalLookupResult(WalLookupOutcome),
     WalFrameInspection(WalFrameDetail),
     WalFaultResult(WalFaultSimulation),
+    RaftSnapshot(RaftStateSnapshot),
+    RaftActionResult(RaftActionAck),
+    RaftReplayResult(RaftReplayOutcome),
     TraceEvent(TraceLogEvent),
     ServerError(ProtocolErrorFrame),
 }
@@ -515,6 +530,8 @@ pub enum RejectionCode {
     InvalidRequest,
     ServerBusy,
     WalNotFound,
+    RaftNoLeader,
+    RaftLogFull,
 }
 
 /// Wire-level error code sent inside [`ProtocolErrorFrame`].
@@ -600,6 +617,9 @@ enum StrictClientMessage {
     WalLookup(WalLookupRequest),
     WalInspectFrame(WalInspectFrameRequest),
     WalSimulateFault(WalFaultSimRequest),
+    RaftAction(StrictRaftChaosAction),
+    RaftReset(RaftResetRequest),
+    RaftReplay(StrictRaftReplayRequest),
 }
 
 /// Decodes and validates an incoming client WebSocket frame in strict fail-closed order.
@@ -666,6 +686,15 @@ pub fn decode_client_frame(raw: &[u8]) -> Result<ValidatedClientCommand, Protoco
         )),
         StrictClientMessage::WalSimulateFault(req) => Ok(ValidatedClientCommand::WalSimulateFault(
             ValidatedWalFaultSim::try_from(req)?,
+        )),
+        StrictClientMessage::RaftAction(req) => Ok(ValidatedClientCommand::RaftAction(
+            ValidatedRaftAction::try_from(RaftChaosAction::from(req))?,
+        )),
+        StrictClientMessage::RaftReset(req) => Ok(ValidatedClientCommand::RaftReset(
+            ValidatedRaftReset::try_from(req)?,
+        )),
+        StrictClientMessage::RaftReplay(req) => Ok(ValidatedClientCommand::RaftReplay(
+            ValidatedRaftReplay::try_from(RaftReplayRequest::from(req))?,
         )),
     }
 }
@@ -862,6 +891,9 @@ pub fn validate_server_envelope(env: &ServerEnvelope) -> Result<(), ProtocolErro
         ServerMessage::WalLookupResult(l) => validate_wal_lookup_outcome(l),
         ServerMessage::WalFrameInspection(d) => validate_wal_frame_detail(d),
         ServerMessage::WalFaultResult(f) => validate_wal_fault_sim(f),
+        ServerMessage::RaftSnapshot(s) => validate_raft_snapshot(s),
+        ServerMessage::RaftActionResult(a) => validate_raft_action_ack(a),
+        ServerMessage::RaftReplayResult(r) => validate_raft_replay_outcome(r),
         ServerMessage::TraceEvent(t) => {
             check_safe_u64("ts_us", t.ts_us)?;
             if t.target.len() > MAX_TRACE_TARGET_BYTES {

@@ -22,6 +22,7 @@ use tokio::time::MissedTickBehavior;
 
 use crate::hub::ControlHub;
 use crate::ip::{ForwardingHeaders, extract_client_ip_from_headers};
+use crate::raft_worker::RaftCommand;
 use crate::scheduler::{ConnectionId, ConnectionRejectReason};
 use crate::trace::truncate_utf8;
 use crate::wal_worker::WalCommand;
@@ -225,6 +226,15 @@ async fn run_ws_reader(
                     ValidatedClientCommand::WalSimulateFault(req) => {
                         hub.handle_wal_command(conn_id, client_ip, WalCommand::SimulateFault(req));
                     }
+                    ValidatedClientCommand::RaftAction(req) => {
+                        hub.handle_raft_command(conn_id, client_ip, RaftCommand::Action(req));
+                    }
+                    ValidatedClientCommand::RaftReset(req) => {
+                        hub.handle_raft_command(conn_id, client_ip, RaftCommand::Reset(req));
+                    }
+                    ValidatedClientCommand::RaftReplay(req) => {
+                        hub.handle_raft_command(conn_id, client_ip, RaftCommand::Replay(req));
+                    }
                 }
             }
             Err(proto_err) => {
@@ -282,6 +292,7 @@ async fn run_ws_writer(
     let mut progress_rx = hub.subscribe_progress();
     let mut sympathy_progress_rx = hub.subscribe_sympathy_progress();
     let mut wal_snapshot_rx = hub.subscribe_wal_snapshot();
+    let mut raft_snapshot_rx = hub.subscribe_raft_snapshot();
     let mut queue_gen_rx = hub.subscribe_queue_gen();
     let mut trace_rx = hub.subscribe_trace();
     let mut shutdown_rx = hub.subscribe_shutdown();
@@ -295,6 +306,7 @@ async fn run_ws_writer(
     let mut last_progress_gen = progress_rx.borrow_and_update().0;
     let mut last_sympathy_progress_gen = sympathy_progress_rx.borrow_and_update().0;
     let _ = wal_snapshot_rx.borrow_and_update();
+    let mut last_raft_gen = raft_snapshot_rx.borrow_and_update().0;
     let _ = queue_gen_rx.borrow_and_update();
 
     // Send initial personalized QueueStatus immediately on connect.
@@ -322,6 +334,23 @@ async fn run_ws_writer(
             &mut encode_buf,
             &mut seq,
             ServerMessage::WalSnapshot(initial_wal),
+            slow_timeout,
+            telemetry_budget,
+        )
+        .await,
+        SendOutcome::Sent { .. }
+    ) {
+        return;
+    }
+
+    // Send initial Raft Consensus snapshot immediately from lock-free ArcSwap.
+    let initial_raft = hub.latest_raft_snapshot();
+    if !matches!(
+        send_server_message(
+            &mut ws_sink,
+            &mut encode_buf,
+            &mut seq,
+            ServerMessage::RaftSnapshot(initial_raft),
             slow_timeout,
             telemetry_budget,
         )
@@ -496,6 +525,38 @@ async fn run_ws_writer(
                     &mut encode_buf,
                     &mut seq,
                     ServerMessage::WalSnapshot(snap),
+                    send_budget,
+                    telemetry_budget,
+                ).await {
+                    SendOutcome::Sent { slow_send } => {
+                        if slow_send {
+                            lag_since.get_or_insert_with(Instant::now);
+                        }
+                    }
+                    SendOutcome::Disconnected => return,
+                    SendOutcome::TimedOut => {
+                        disconnect_slow_consumer(&mut ws_sink, &mut encode_buf, &mut seq).await;
+                        return;
+                    }
+                }
+            }
+
+            // 3d. Latest-wins Raft Consensus snapshot updates (10 Hz while viewers connected).
+            res = raft_snapshot_rx.changed() => {
+                if res.is_err() {
+                    return;
+                }
+                let (generation, snap) = raft_snapshot_rx.borrow_and_update().clone();
+                let skipped = generation.wrapping_sub(last_raft_gen) > 1;
+                last_raft_gen = generation;
+                if skipped {
+                    lag_since.get_or_insert_with(Instant::now);
+                }
+                match send_server_message(
+                    &mut ws_sink,
+                    &mut encode_buf,
+                    &mut seq,
+                    ServerMessage::RaftSnapshot(snap),
                     send_budget,
                     telemetry_budget,
                 ).await {

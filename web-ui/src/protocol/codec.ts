@@ -47,6 +47,14 @@ import {
   SYMPATHY_MIN_THREADS,
 } from "./constants";
 import {
+  parseRaftActionAck,
+  parseRaftReplayOutcome,
+  parseRaftStateSnapshot,
+  validateRaftChaosAction,
+  validateRaftReplayRequest,
+  validateRaftResetRequest,
+} from "./raftCodec";
+import {
   parseWalAppendOutcome,
   parseWalFaultSimulation,
   parseWalFrameDetail,
@@ -59,6 +67,9 @@ import {
 } from "./walCodec";
 
 export {
+  validateRaftChaosAction,
+  validateRaftReplayRequest,
+  validateRaftResetRequest,
   validateWalAppendRequest,
   validateWalFaultSimRequest,
   validateWalInspectFrameRequest,
@@ -111,6 +122,8 @@ const REJECTION_CODES = new Set<RejectionCode>([
   "invalid_request",
   "server_busy",
   "wal_not_found",
+  "raft_no_leader",
+  "raft_log_full",
 ]);
 
 const ERROR_CODES = new Set<ErrorCode>([
@@ -338,6 +351,30 @@ export function encodeClientCommand(msg: ClientMessage): Result<string, CodecErr
         return checked;
       }
       validatedMsg = { type: "wal_simulate_fault", payload: checked.value };
+      break;
+    }
+    case "raft_action": {
+      const checked = validateRaftChaosAction(msg.payload);
+      if (!checked.ok) {
+        return checked;
+      }
+      validatedMsg = { type: "raft_action", payload: checked.value };
+      break;
+    }
+    case "raft_reset": {
+      const checked = validateRaftResetRequest(msg.payload);
+      if (!checked.ok) {
+        return checked;
+      }
+      validatedMsg = { type: "raft_reset", payload: checked.value };
+      break;
+    }
+    case "raft_replay": {
+      const checked = validateRaftReplayRequest(msg.payload);
+      if (!checked.ok) {
+        return checked;
+      }
+      validatedMsg = { type: "raft_replay", payload: checked.value };
       break;
     }
     default:
@@ -839,6 +876,18 @@ function parseServerMessage(raw: unknown): Result<ServerMessage, CodecError> {
     case "wal_fault_result": {
       const parsed = parseWalFaultSimulation(payload);
       return parsed.ok ? ok({ type: "wal_fault_result", payload: parsed.value }) : parsed;
+    }
+    case "raft_snapshot": {
+      const parsed = parseRaftStateSnapshot(payload);
+      return parsed.ok ? ok({ type: "raft_snapshot", payload: parsed.value }) : parsed;
+    }
+    case "raft_action_result": {
+      const parsed = parseRaftActionAck(payload);
+      return parsed.ok ? ok({ type: "raft_action_result", payload: parsed.value }) : parsed;
+    }
+    case "raft_replay_result": {
+      const parsed = parseRaftReplayOutcome(payload);
+      return parsed.ok ? ok({ type: "raft_replay_result", payload: parsed.value }) : parsed;
     }
     case "trace_event": {
       const parsed = parseTraceEvent(payload);

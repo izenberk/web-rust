@@ -9,10 +9,11 @@ use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use content_store::{ContentStore, MAX_ADMIN_FORM_BYTES};
+use lab_consensus::RaftCluster;
 use lab_loadtest::LoadArena;
 use lab_storage::{WalConfig, WalEngine};
 use lab_sympathy::SympathyArena;
-use protocol_schema::{PROTOCOL_VERSION, TraceLogEvent};
+use protocol_schema::{PROTOCOL_VERSION, RAFT_DEFAULT_SEED, TraceLogEvent};
 use serde::Serialize;
 use tokio::net::TcpListener;
 use tokio::sync::{broadcast, watch};
@@ -34,6 +35,7 @@ use crate::editorial::{
 };
 use crate::error::ServerControlError;
 use crate::hub::{AllocSnapshotFn, ControlHub, run_telemetry_loop, run_workload_coordinator};
+use crate::raft_worker::run_raft_worker;
 use crate::wal_worker::run_wal_worker;
 use crate::ws::ws_upgrade_handler;
 
@@ -181,6 +183,7 @@ pub struct RunningServer {
     telemetry_task: JoinHandle<()>,
     workload_task: JoinHandle<()>,
     wal_task: JoinHandle<()>,
+    raft_task: JoinHandle<()>,
 }
 
 impl RunningServer {
@@ -248,13 +251,17 @@ impl RunningServer {
             );
         }
 
+        let raft_cluster = RaftCluster::new_warmed(RAFT_DEFAULT_SEED);
+        let initial_raft_snapshot = raft_cluster.snapshot();
+
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let (hub, dispatch_rx, wal_rx) = ControlHub::new(
+        let (hub, dispatch_rx, wal_rx, raft_rx, viewers_active_rx) = ControlHub::new(
             config,
             arena,
             sympathy_arena,
             content_store,
             initial_wal_snapshot,
+            initial_raft_snapshot,
             alloc_snapshot,
             trace_tx,
             shutdown_rx.clone(),
@@ -272,7 +279,13 @@ impl RunningServer {
             Arc::clone(&hub),
             wal_engine,
             wal_rx,
-            workload_handle,
+            workload_handle.clone(),
+        ));
+        let raft_task = workload_handle.spawn(run_raft_worker(
+            Arc::clone(&hub),
+            raft_cluster,
+            raft_rx,
+            viewers_active_rx,
         ));
 
         let mut server_shutdown = shutdown_rx;
@@ -298,6 +311,7 @@ impl RunningServer {
             telemetry_task,
             workload_task,
             wal_task,
+            raft_task,
         })
     }
 
@@ -315,5 +329,6 @@ impl RunningServer {
         let _ = self.telemetry_task.await;
         let _ = self.workload_task.await;
         let _ = self.wal_task.await;
+        let _ = self.raft_task.await;
     }
 }

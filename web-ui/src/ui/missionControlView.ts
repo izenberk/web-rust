@@ -1,6 +1,9 @@
 import type { LoadBenchmarkMode } from "../generated/protocol/LoadBenchmarkMode";
 import type { LoadJobRequest } from "../generated/protocol/LoadJobRequest";
 import type { LoadRunSummary } from "../generated/protocol/LoadRunSummary";
+import type { RaftChaosAction } from "../generated/protocol/RaftChaosAction";
+import type { RaftReplayRequest } from "../generated/protocol/RaftReplayRequest";
+import type { RaftResetRequest } from "../generated/protocol/RaftResetRequest";
 import type { SympathyJobRequest } from "../generated/protocol/SympathyJobRequest";
 import type { WalAppendRequest } from "../generated/protocol/WalAppendRequest";
 import type { WalFaultSimRequest } from "../generated/protocol/WalFaultSimRequest";
@@ -33,6 +36,7 @@ import {
   type StoreEvent,
   type TraceFilterLevel,
 } from "../state/store";
+import { RaftChaosView } from "./raftView";
 import { SympathyLabView } from "./sympathyView";
 import { BinaryWalView } from "./walView";
 
@@ -44,6 +48,9 @@ export interface ViewActions {
   readonly walLookup: (req: WalLookupRequest) => void;
   readonly walInspectFrame: (seq: number) => void;
   readonly walSimulateFault: (req: WalFaultSimRequest) => void;
+  readonly raftAction: (action: RaftChaosAction) => void;
+  readonly raftReset: (req: RaftResetRequest) => void;
+  readonly raftReplay: (req: RaftReplayRequest) => void;
   readonly cancelJob: (jobId: number) => void;
   readonly reconnect: () => void;
 }
@@ -97,13 +104,16 @@ export class MissionControlView {
   private readonly tabLoadArena = requireEl<HTMLButtonElement>("mod-load-arena");
   private readonly tabSympathyLab = requireEl<HTMLButtonElement>("mod-sympathy-lab");
   private readonly tabBinaryWal = requireEl<HTMLButtonElement>("mod-binary-wal");
+  private readonly tabRaftChaos = requireEl<HTMLButtonElement>("mod-raft-chaos");
   private readonly panelLoadArena = requireEl<HTMLElement>("panel-load-arena");
   private readonly panelSympathyLab = requireEl<HTMLElement>("panel-sympathy-lab");
   private readonly panelBinaryWal = requireEl<HTMLElement>("panel-binary-wal");
+  private readonly panelRaftChaos = requireEl<HTMLElement>("panel-raft-chaos");
   private readonly navSeqMeta = requireEl<HTMLElement>("nav-seq-meta");
   private readonly globalNotice = requireEl<HTMLElement>("global-notice");
   private readonly sympathyView: SympathyLabView;
   private readonly walView: BinaryWalView;
+  private readonly raftView: RaftChaosView;
 
   // Queue & form
   private readonly queueBanner = requireEl<HTMLElement>("queue-banner");
@@ -165,6 +175,11 @@ export class MissionControlView {
       inspectFrame: actions.walInspectFrame,
       simulateFault: actions.walSimulateFault,
     });
+    this.raftView = new RaftChaosView({
+      sendAction: actions.raftAction,
+      sendReset: actions.raftReset,
+      sendReplay: actions.raftReplay,
+    });
     this.bindEvents();
   }
 
@@ -215,15 +230,21 @@ export class MissionControlView {
     const selectWalTab = (): void => {
       this.actions.dispatch({ type: "select_tab", tab: "binary_wal" });
     };
+    const selectRaftTab = (): void => {
+      this.raftView.invalidateCanvas();
+      this.actions.dispatch({ type: "select_tab", tab: "raft_chaos" });
+    };
     this.tabLoadArena.addEventListener("click", selectLoadTab);
     this.tabSympathyLab.addEventListener("click", selectSympathyTab);
     this.tabBinaryWal.addEventListener("click", selectWalTab);
+    this.tabRaftChaos.addEventListener("click", selectRaftTab);
 
-    // Accessible ARIA tablist ArrowLeft / ArrowRight keyboard navigation across all 3 live tabs
+    // Accessible ARIA tablist ArrowLeft / ArrowRight keyboard navigation across all 4 live tabs
     const orderedTabs: readonly { el: HTMLButtonElement; select: () => void }[] = [
       { el: this.tabLoadArena, select: selectLoadTab },
       { el: this.tabSympathyLab, select: selectSympathyTab },
       { el: this.tabBinaryWal, select: selectWalTab },
+      { el: this.tabRaftChaos, select: selectRaftTab },
     ];
     const handleTabKeyDown = (ev: KeyboardEvent): void => {
       if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
@@ -241,6 +262,7 @@ export class MissionControlView {
     this.tabLoadArena.addEventListener("keydown", handleTabKeyDown);
     this.tabSympathyLab.addEventListener("keydown", handleTabKeyDown);
     this.tabBinaryWal.addEventListener("keydown", handleTabKeyDown);
+    this.tabRaftChaos.addEventListener("keydown", handleTabKeyDown);
 
     this.btnCancelJob.addEventListener("click", () => {
       const q = this.latestState?.queueStatus;
@@ -342,6 +364,7 @@ export class MissionControlView {
 
     const handleViewportResize = (): void => {
       this.sympathyView.invalidateCanvases();
+      this.raftView.invalidateCanvas();
       if (this.latestState) {
         this.scheduleRender(this.latestState);
       }
@@ -353,6 +376,7 @@ export class MissionControlView {
     if (typeof ResizeObserver !== "undefined") {
       this.resizeObserver = new ResizeObserver(() => {
         this.sympathyView.invalidateCanvases();
+        this.raftView.invalidateCanvas();
         if (this.latestState) {
           this.scheduleRender(this.latestState);
         }
@@ -370,6 +394,8 @@ export class MissionControlView {
       this.sympathyView.render(state);
     } else if (state.activeTab === "binary_wal") {
       this.walView.render(state);
+    } else if (state.activeTab === "raft_chaos") {
+      this.raftView.render(state);
     }
     this.renderTraceDrawer(state);
   }
@@ -377,13 +403,16 @@ export class MissionControlView {
   private renderActiveTab(state: MissionControlState): void {
     const isSympathy = state.activeTab === "sympathy_lab";
     const isWal = state.activeTab === "binary_wal";
-    const isLoad = !isSympathy && !isWal;
+    const isRaft = state.activeTab === "raft_chaos";
+    const isLoad = !isSympathy && !isWal && !isRaft;
     this.tabLoadArena.setAttribute("aria-selected", String(isLoad));
     this.tabSympathyLab.setAttribute("aria-selected", String(isSympathy));
     this.tabBinaryWal.setAttribute("aria-selected", String(isWal));
+    this.tabRaftChaos.setAttribute("aria-selected", String(isRaft));
     this.panelLoadArena.hidden = !isLoad;
     this.panelSympathyLab.hidden = !isSympathy;
     this.panelBinaryWal.hidden = !isWal;
+    this.panelRaftChaos.hidden = !isRaft;
   }
 
   private renderHud(state: MissionControlState): void {

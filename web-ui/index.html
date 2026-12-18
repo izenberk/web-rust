@@ -177,10 +177,17 @@
               <span class="module-pill module-pill-live mono">LIVE</span>
             </button>
 
-            <button type="button" role="tab" class="module-tab module-tab-locked" aria-selected="false" disabled>
+            <button
+              id="mod-raft-chaos"
+              type="button"
+              role="tab"
+              class="module-tab"
+              aria-controls="panel-raft-chaos"
+              aria-selected="false"
+            >
               <span class="module-code mono">04</span>
               <span class="module-name">Raft Chaos</span>
-              <span class="module-pill mono">P3</span>
+              <span class="module-pill module-pill-live mono">LIVE</span>
             </button>
           </div>
 
@@ -1006,6 +1013,366 @@
               </table>
             </div>
           </section>
+        </section>
+
+        <!-- MODULE 04: CONSENSUS & CHAOS IN A BOX (5-NODE RAFT) -->
+        <section
+          id="panel-raft-chaos"
+          class="arena-stack"
+          role="tabpanel"
+          aria-labelledby="mod-raft-chaos"
+          hidden
+        >
+          <!-- Top Raft Consensus Telemetry Strip -->
+          <section class="lab-card" aria-label="Raft Cluster Consensus Telemetry">
+            <div class="card-header-row">
+              <div>
+                <div class="card-kicker mono">5-NODE IN-MEMORY RAFT · VIRTUAL ROUTER · 64-BIT SEED DETERMINISM</div>
+                <h1 class="card-title">Consensus &amp; Chaos in a Box</h1>
+              </div>
+              <span id="raft-source-badge" class="term-badge term-warn mono">BASELINE SEED</span>
+            </div>
+            <div class="wal-stats-grid mono">
+              <div class="wal-stat-cell">
+                <span class="wal-stat-label">QUORUM STATUS</span>
+                <span id="raft-stat-quorum" class="wal-stat-val">HEALTHY QUORUM (5/5)</span>
+              </div>
+              <div class="wal-stat-cell">
+                <span class="wal-stat-label">ACTIVE LEADER / TERM</span>
+                <span id="raft-stat-leader" class="wal-stat-val">N3 · Term 1</span>
+              </div>
+              <div class="wal-stat-cell">
+                <span class="wal-stat-label">VIRTUAL CLOCK</span>
+                <span id="raft-stat-clock" class="wal-stat-val">t=640 ms · 1 elec</span>
+              </div>
+              <div class="wal-stat-cell">
+                <span class="wal-stat-label">COMMITS / ROLLBACKS</span>
+                <span id="raft-stat-commits" class="wal-stat-val">2/64 · 0 rollbacks</span>
+              </div>
+              <div class="wal-stat-cell">
+                <span class="wal-stat-label">RPC TRAFFIC</span>
+                <span id="raft-stat-packets" class="wal-stat-val">89/93 (0 drop)</span>
+              </div>
+              <div class="wal-stat-cell">
+                <span class="wal-stat-label">SEED · FNV-1A DIGEST</span>
+                <span id="raft-stat-seed-digest" class="wal-stat-val">#42042 · 19dc1819834d4972</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2-Column Live Topology & Chaos Deck -->
+          <div class="arena-top-grid">
+            <!-- Left: HiDPI 5-Node Topology Canvas -->
+            <section class="lab-card chart-card" aria-label="5-Node Raft Topology and In-Flight RPCs">
+              <div class="card-header-row">
+                <div>
+                  <div class="card-kicker mono">LIVE VIRTUAL NETWORK ROUTER · 10 MS VIRTUAL STEP</div>
+                  <h2 class="card-title">5-Node Topology &amp; RPC Stream</h2>
+                </div>
+                <span id="raft-canvas-meta" class="mono muted">in-flight: 4 · delay +0 ms · drop 0%</span>
+              </div>
+              <canvas
+                id="canvas-raft-topology"
+                class="stage-canvas raft-topology-canvas"
+                width="640"
+                height="290"
+                aria-label="5-node Raft cluster topology and live RPC packet visualization"
+              ></canvas>
+              <div class="raft-legend mono">
+                <span class="raft-legend-chip raft-chip-leader">LEADER</span>
+                <span class="raft-legend-chip raft-chip-candidate">CANDIDATE</span>
+                <span class="raft-legend-chip raft-chip-follower">FOLLOWER</span>
+                <span class="raft-legend-chip raft-chip-dead">DEAD</span>
+                <span class="muted">HB=Heartbeat · AE=AppendEntries · RV=RequestVote</span>
+              </div>
+            </section>
+
+            <!-- Right: Interactive Chaos & Client Proposal Deck -->
+            <div class="wal-left-stack">
+              <section class="lab-card control-card" aria-label="Interactive Raft Chaos Controls">
+                <div class="card-header-row">
+                  <div>
+                    <div class="card-kicker mono">FAULT INJECTION · SHARED LIVE CLUSTER</div>
+                    <h2 class="card-title">Chaos Controls</h2>
+                  </div>
+                  <span class="rate-chip mono">1 action / IP / 500ms</span>
+                </div>
+
+                <div class="raft-action-grid">
+                  <button id="btn-raft-kill-leader" type="button" class="btn btn-danger btn-sm" disabled>
+                    Kill Leader
+                  </button>
+                  <button id="btn-raft-partition" type="button" class="btn btn-danger btn-sm" disabled>
+                    Split Network (3 vs 2)
+                  </button>
+                  <button id="btn-raft-heal" type="button" class="btn btn-secondary btn-sm" disabled>
+                    Heal Network
+                  </button>
+                  <button id="btn-raft-restart-all" type="button" class="btn btn-secondary btn-sm" disabled>
+                    Restart All Nodes
+                  </button>
+                </div>
+
+                <div class="preset-block">
+                  <span class="field-label mono">INDIVIDUAL NODE CRASH / RESTART</span>
+                  <div id="raft-node-controls" class="preset-row">
+                    <button type="button" class="btn btn-ghost btn-xs" data-raft-node="1" data-raft-alive="true" disabled>Kill N1 (F)</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-raft-node="2" data-raft-alive="true" disabled>Kill N2 (F)</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-raft-node="3" data-raft-alive="true" disabled>Kill N3 (L)</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-raft-node="4" data-raft-alive="true" disabled>Kill N4 (F)</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-raft-node="5" data-raft-alive="true" disabled>Kill N5 (F)</button>
+                  </div>
+                </div>
+
+                <form id="raft-fault-form" class="raft-inline-form" novalidate>
+                  <div class="field-row">
+                    <label class="field">
+                      <span class="field-label mono">DELAY ms (0..1000)</span>
+                      <input id="raft-input-delay" type="number" min="0" max="1000" step="50" value="0" class="input mono" required />
+                    </label>
+                    <label class="field">
+                      <span class="field-label mono">DROP % (0..50)</span>
+                      <input id="raft-input-drop" type="number" min="0" max="50" step="5" value="0" class="input mono" required />
+                    </label>
+                  </div>
+                  <div class="preset-row">
+                    <button type="button" class="btn btn-ghost btn-xs" data-raft-fault-delay="0" data-raft-fault-drop="0" disabled>Healthy (0ms / 0%)</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-raft-fault-delay="300" data-raft-fault-drop="0" disabled>300ms Delay</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-raft-fault-delay="120" data-raft-fault-drop="30" disabled>Flaky (120ms / 30%)</button>
+                    <button id="btn-raft-apply-faults" type="submit" class="btn btn-secondary btn-xs" disabled>Apply Link Faults</button>
+                  </div>
+                </form>
+
+                <form id="raft-propose-form" class="raft-inline-form" novalidate>
+                  <div class="field-row">
+                    <label class="field">
+                      <span class="field-label mono">PROPOSE COMMAND (1..32 ASCII B)</span>
+                      <input id="raft-input-command" type="text" maxlength="32" value="set x=42" class="input mono" placeholder="e.g. set x=42" required />
+                    </label>
+                    <label class="field">
+                      <span class="field-label mono">TARGET LEADER</span>
+                      <select id="raft-input-target" class="input mono">
+                        <option value="auto">Auto (Highest-Term Leader)</option>
+                        <option value="1">Node N1 (if Leader)</option>
+                        <option value="2">Node N2 (if Leader)</option>
+                        <option value="3">Node N3 (if Leader)</option>
+                        <option value="4">Node N4 (if Leader)</option>
+                        <option value="5">Node N5 (if Leader)</option>
+                      </select>
+                    </label>
+                  </div>
+                  <div class="preset-row">
+                    <button type="button" class="btn btn-ghost btn-xs" data-raft-cmd="set x=42">set x=42</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-raft-cmd="tx pay=100">tx pay=100</button>
+                    <button type="button" class="btn btn-ghost btn-xs" data-raft-cmd="minor:stale">minor:stale</button>
+                    <button id="btn-raft-propose" type="submit" class="btn btn-primary btn-xs" disabled>Propose Command</button>
+                  </div>
+                  <div id="raft-propose-error" class="form-error mono" hidden role="alert"></div>
+                </form>
+
+                <form id="raft-reset-form" class="raft-reset-row" novalidate>
+                  <label class="field raft-seed-field">
+                    <span class="field-label mono">SHARED CLUSTER SEED (RESET TO t=0)</span>
+                    <input id="raft-reset-seed" type="number" min="0" value="42042" class="input mono" required />
+                  </label>
+                  <button id="btn-raft-reset" type="submit" class="btn btn-ghost btn-sm" disabled>
+                    Reset with Seed
+                  </button>
+                </form>
+              </section>
+            </div>
+          </div>
+
+          <!-- 5-Node Replicated Log & Commit Matrix -->
+          <section class="lab-card" aria-label="5-Node Replicated Log Matrix">
+            <div class="card-header-row">
+              <div>
+                <div class="card-kicker mono">LINEARIZABLE LOG REPLICATION · COMMITTED VS UNCOMMITTED</div>
+                <h2 id="raft-log-title" class="card-title">Replicated Log Matrix (Cap 64 Entries / Node)</h2>
+              </div>
+              <span class="mono muted history-hint">Green = Committed Quorum · Amber = Uncommitted (rolls back on split heal)</span>
+            </div>
+            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="raft-log-title">
+              <table class="data-table mono">
+                <thead>
+                  <tr>
+                    <th scope="col">Node</th>
+                    <th scope="col">Role</th>
+                    <th scope="col">Term / Grp</th>
+                    <th scope="col">Commit / Len</th>
+                    <th scope="col">Replicated Log Tail</th>
+                  </tr>
+                </thead>
+                <tbody id="raft-log-matrix-body">
+                  <tr>
+                    <td>N1</td>
+                    <td><span class="term-badge mono">FOLLOWER</span></td>
+                    <td>T1 · g0</td>
+                    <td>2 / 2</td>
+                    <td class="raft-log-strip"><span class="raft-entry-chip raft-entry-committed">#1[T1] init=raft-v1</span><span class="raft-entry-chip raft-entry-committed">#2[T1] quorum=3of5</span></td>
+                  </tr>
+                  <tr>
+                    <td>N2</td>
+                    <td><span class="term-badge mono">FOLLOWER</span></td>
+                    <td>T1 · g0</td>
+                    <td>2 / 2</td>
+                    <td class="raft-log-strip"><span class="raft-entry-chip raft-entry-committed">#1[T1] init=raft-v1</span><span class="raft-entry-chip raft-entry-committed">#2[T1] quorum=3of5</span></td>
+                  </tr>
+                  <tr class="raft-row-leader">
+                    <td>N3</td>
+                    <td><span class="term-badge term-ok mono">LEADER</span></td>
+                    <td>T1 · g0</td>
+                    <td>2 / 2</td>
+                    <td class="raft-log-strip"><span class="raft-entry-chip raft-entry-committed">#1[T1] init=raft-v1</span><span class="raft-entry-chip raft-entry-committed">#2[T1] quorum=3of5</span></td>
+                  </tr>
+                  <tr>
+                    <td>N4</td>
+                    <td><span class="term-badge mono">FOLLOWER</span></td>
+                    <td>T1 · g0</td>
+                    <td>2 / 2</td>
+                    <td class="raft-log-strip"><span class="raft-entry-chip raft-entry-committed">#1[T1] init=raft-v1</span><span class="raft-entry-chip raft-entry-committed">#2[T1] quorum=3of5</span></td>
+                  </tr>
+                  <tr>
+                    <td>N5</td>
+                    <td><span class="term-badge mono">FOLLOWER</span></td>
+                    <td>T1 · g0</td>
+                    <td>2 / 2</td>
+                    <td class="raft-log-strip"><span class="raft-entry-chip raft-entry-committed">#1[T1] init=raft-v1</span><span class="raft-entry-chip raft-entry-committed">#2[T1] quorum=3of5</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <!-- 2-Column Bottom Deck: Private Deterministic Replay + Live Consensus Event Log -->
+          <div class="arena-top-grid">
+            <!-- Private Isolated Deterministic Seed Replay -->
+            <section class="lab-card wal-fault-card" aria-label="Deterministic Seed Replay Engine">
+              <div class="card-header-row">
+                <div>
+                  <div class="card-kicker mono">NON-DESTRUCTIVE ISOLATED SIMULATION · BIT-EXACT DIGEST</div>
+                  <h2 class="card-title">Deterministic Seed Replay</h2>
+                </div>
+                <span class="term-badge term-ok mono">PRIVATE RUN</span>
+              </div>
+
+              <form id="raft-replay-form" class="wal-fault-form" novalidate>
+                <div class="field-row">
+                  <label class="field">
+                    <span class="field-label mono">64-BIT SEED</span>
+                    <input id="raft-replay-seed" type="number" min="0" value="42042" class="input mono" required />
+                  </label>
+                  <label class="field">
+                    <span class="field-label mono">SCENARIO PRESET</span>
+                    <select id="raft-replay-preset" class="input mono">
+                      <option value="split_brain_rollback">3-vs-2 Split-Brain &amp; Rollback</option>
+                      <option value="leader_failover">Leader Crash &amp; Failover</option>
+                      <option value="flaky_network">Flaky Network (120ms / 30% Drop)</option>
+                      <option value="live_history">Replay Current Live Fault History</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span class="field-label mono">HORIZON ms (100..10000)</span>
+                    <input id="raft-replay-horizon" type="number" min="100" max="10000" step="100" value="3000" class="input mono" required />
+                  </label>
+                </div>
+                <div id="raft-replay-error" class="form-error mono" hidden role="alert"></div>
+                <div class="preset-row">
+                  <button id="btn-raft-run-replay" type="submit" class="btn btn-primary btn-sm" disabled>
+                    Run Isolated Seed Replay
+                  </button>
+                  <button id="btn-raft-copy-seed" type="button" class="btn btn-ghost btn-sm">
+                    Copy Live Seed &amp; Clock
+                  </button>
+                </div>
+              </form>
+
+              <div id="raft-replay-summary" class="wal-result-box">
+                <div class="wal-empty mono">
+                  Run a private deterministic seed replay to prove bit-exact FNV-1a state digest convergence and Raft safety invariants without disturbing other spectators.
+                </div>
+              </div>
+
+              <div class="table-wrap wal-steps-wrap" tabindex="0" role="region" aria-label="Deterministic Replay Event Trace">
+                <table class="data-table mono">
+                  <thead>
+                    <tr>
+                      <th scope="col">Time</th>
+                      <th scope="col">Term</th>
+                      <th scope="col">Event</th>
+                      <th scope="col">Detail</th>
+                    </tr>
+                  </thead>
+                  <tbody id="raft-replay-trace-body">
+                    <tr>
+                      <td colspan="4" class="table-empty">No private replay executed yet.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <!-- Live Shared Cluster Events -->
+            <section class="lab-card" aria-label="Live Raft Consensus Event Log">
+              <div class="card-header-row">
+                <div>
+                  <div class="card-kicker mono">SHARED CLUSTER STATE TRANSITIONS</div>
+                  <h2 id="raft-events-title" class="card-title">Recent Consensus Events</h2>
+                </div>
+                <span class="mono muted history-hint">Latest 16 transitions</span>
+              </div>
+              <div class="table-wrap raft-events-wrap" tabindex="0" role="region" aria-labelledby="raft-events-title">
+                <table class="data-table mono">
+                  <thead>
+                    <tr>
+                      <th scope="col">Time</th>
+                      <th scope="col">Term</th>
+                      <th scope="col">Kind</th>
+                      <th scope="col">Summary</th>
+                    </tr>
+                  </thead>
+                  <tbody id="raft-events-body">
+                    <tr>
+                      <td>560ms</td>
+                      <td>T1</td>
+                      <td><span class="term-badge term-ok mono">COMMIT</span></td>
+                      <td>quorum committed #2 'quorum=3of5' (term 1)</td>
+                    </tr>
+                    <tr>
+                      <td>520ms</td>
+                      <td>T1</td>
+                      <td><span class="term-badge term-warn mono">PROPOSE</span></td>
+                      <td>N3 appended #2 'quorum=3of5' (term 1)</td>
+                    </tr>
+                    <tr>
+                      <td>440ms</td>
+                      <td>T1</td>
+                      <td><span class="term-badge term-ok mono">COMMIT</span></td>
+                      <td>quorum committed #1 'init=raft-v1' (term 1)</td>
+                    </tr>
+                    <tr>
+                      <td>400ms</td>
+                      <td>T1</td>
+                      <td><span class="term-badge term-warn mono">PROPOSE</span></td>
+                      <td>N3 appended #1 'init=raft-v1' (term 1)</td>
+                    </tr>
+                    <tr>
+                      <td>200ms</td>
+                      <td>T1</td>
+                      <td><span class="term-badge term-ok mono">ELECTED</span></td>
+                      <td>N3 won election for term 1 (quorum 3/5)</td>
+                    </tr>
+                    <tr>
+                      <td>160ms</td>
+                      <td>T1</td>
+                      <td><span class="term-badge term-warn mono">VOTE</span></td>
+                      <td>N3 started election for term 1</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
         </section>
 
         <!-- SHARED COLLAPSIBLE LIVE STRUCTURED TRACE DRAWER -->

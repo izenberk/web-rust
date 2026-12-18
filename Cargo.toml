@@ -6,6 +6,7 @@ members = [
     "crates/lab-loadtest",
     "crates/lab-sympathy",
     "crates/lab-storage",
+    "crates/lab-consensus",
     "crates/content-store",
     "crates/web-ssr",
     "crates/server-control",

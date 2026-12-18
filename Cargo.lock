@@ -632,6 +632,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lab-consensus"
+version = "1.0.1"
+dependencies = [
+ "protocol-schema",
+ "thiserror",
+]
+
+[[package]]
 name = "lab-loadtest"
 version = "1.0.1"
 dependencies = [
@@ -1220,6 +1228,7 @@ dependencies = [
  "content-store",
  "futures-util",
  "hmac",
+ "lab-consensus",
  "lab-loadtest",
  "lab-storage",
  "lab-sympathy",

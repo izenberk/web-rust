@@ -1,5 +1,10 @@
 import { MissionControlWsClient, resolveWebSocketUrl } from "./net/wsClient";
-import { parseLabPresetQuery, parseSympathyDeepLink, parseWalDeepLink } from "./router";
+import {
+  parseLabPresetQuery,
+  parseRaftDeepLink,
+  parseSympathyDeepLink,
+  parseWalDeepLink,
+} from "./router";
 import {
   DEFAULT_SLOT_A_BASELINE,
   DEFAULT_SYMPATHY_BASELINE,
@@ -12,21 +17,25 @@ import { MissionControlView } from "./ui/missionControlView";
 import { initialTraceDrawerOpenForViewport } from "./ui/responsive";
 
 function bootstrap(): void {
-  const walDeepLink = parseWalDeepLink(window.location.search);
-  const sympathyDeepLink = walDeepLink
-    ? { kind: "none" as const }
-    : parseSympathyDeepLink(window.location.search);
+  const raftDeepLink = parseRaftDeepLink(window.location.search);
+  const walDeepLink = raftDeepLink ? false : parseWalDeepLink(window.location.search);
+  const sympathyDeepLink =
+    raftDeepLink || walDeepLink
+      ? { kind: "none" as const }
+      : parseSympathyDeepLink(window.location.search);
   const presetResult =
-    !walDeepLink && sympathyDeepLink.kind === "none"
+    !raftDeepLink && !walDeepLink && sympathyDeepLink.kind === "none"
       ? parseLabPresetQuery(window.location.search)
       : { kind: "none" as const };
 
   let state: MissionControlState = createInitialState({
-    tab: walDeepLink
-      ? "binary_wal"
-      : sympathyDeepLink.kind !== "none"
-        ? "sympathy_lab"
-        : "load_arena",
+    tab: raftDeepLink
+      ? "raft_chaos"
+      : walDeepLink
+        ? "binary_wal"
+        : sympathyDeepLink.kind !== "none"
+          ? "sympathy_lab"
+          : "load_arena",
     docsSection: "arlog",
     traceDrawerOpen: initialTraceDrawerOpenForViewport(window.innerWidth),
     initialSlotA: DEFAULT_SLOT_A_BASELINE,
@@ -75,6 +84,24 @@ function bootstrap(): void {
     },
     walSimulateFault: (req) => {
       const res = wsClient.sendCommand({ type: "wal_simulate_fault", payload: req });
+      if (!res.ok) {
+        dispatch({ type: "set_notice", notice: { kind: "error", text: res.error } });
+      }
+    },
+    raftAction: (action) => {
+      const res = wsClient.sendCommand({ type: "raft_action", payload: action });
+      if (!res.ok) {
+        dispatch({ type: "set_notice", notice: { kind: "error", text: res.error } });
+      }
+    },
+    raftReset: (req) => {
+      const res = wsClient.sendCommand({ type: "raft_reset", payload: req });
+      if (!res.ok) {
+        dispatch({ type: "set_notice", notice: { kind: "error", text: res.error } });
+      }
+    },
+    raftReplay: (req) => {
+      const res = wsClient.sendCommand({ type: "raft_replay", payload: req });
       if (!res.ok) {
         dispatch({ type: "set_notice", notice: { kind: "error", text: res.error } });
       }

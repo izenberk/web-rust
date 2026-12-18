@@ -126,3 +126,72 @@ pub const WAL_MAX_REPLAY_STEPS: usize = 32;
 
 /// Maximum hex-encoded string length for a single WAL frame (`338 * 2 = 676`).
 pub const WAL_MAX_HEX_CHARS: usize = WAL_MAX_FRAME_BYTES * 2;
+
+/// Fixed cluster node count for `04 Raft Chaos` (`Node 1` through `Node 5`).
+pub const RAFT_NODE_COUNT: u8 = 5;
+
+/// Strict majority quorum required for Raft leader election and log commits (`3` of `5`).
+pub const RAFT_QUORUM_SIZE: u8 = 3;
+
+/// Deterministic virtual clock step in milliseconds per simulation tick.
+pub const RAFT_TICK_MS: u32 = 10;
+
+/// Minimum randomized Raft election timeout in virtual milliseconds.
+pub const RAFT_MIN_ELECTION_TIMEOUT_MS: u32 = 150;
+
+/// Maximum randomized Raft election timeout in virtual milliseconds.
+pub const RAFT_MAX_ELECTION_TIMEOUT_MS: u32 = 300;
+
+/// Leader heartbeat cadence in virtual milliseconds.
+pub const RAFT_HEARTBEAT_INTERVAL_MS: u32 = 50;
+
+/// Base virtual network one-way link latency in milliseconds before injected delay/jitter.
+pub const RAFT_BASE_LINK_LATENCY_MS: u32 = 20;
+
+/// Maximum replicated log entries retained per Raft node before `RaftLogFull`.
+pub const RAFT_MAX_LOG_ENTRIES: usize = 64;
+
+/// Minimum printable-ASCII client command byte length for Raft proposals.
+pub const RAFT_MIN_COMMAND_BYTES: usize = 1;
+
+/// Maximum printable-ASCII client command byte length for Raft proposals.
+pub const RAFT_MAX_COMMAND_BYTES: usize = 32;
+
+/// Maximum in-flight packets held inside the virtual network router before deterministic overflow drops.
+pub const RAFT_MAX_INFLIGHT_PACKETS: usize = 256;
+
+/// Maximum in-flight packets serialized inside a single live `RaftStateSnapshot`.
+pub const RAFT_SNAPSHOT_PACKETS_CAP: usize = 32;
+
+/// Maximum recent consensus/fault events retained inside a live `RaftStateSnapshot`.
+pub const RAFT_RECENT_EVENTS_CAP: usize = 48;
+
+/// Maximum injected virtual network delay in milliseconds (`0..=1,000 ms`).
+pub const RAFT_MAX_DELAY_MS: u32 = 1_000;
+
+/// Maximum injected virtual packet drop rate percentage (`0..=50%`).
+pub const RAFT_MAX_DROP_RATE_PCT: u8 = 50;
+
+/// Minimum virtual simulation horizon for an isolated deterministic Raft replay (`100 ms`).
+pub const RAFT_MIN_REPLAY_HORIZON_MS: u32 = 100;
+
+/// Maximum virtual simulation horizon for an isolated deterministic Raft replay (`10,000 ms`).
+pub const RAFT_MAX_REPLAY_HORIZON_MS: u32 = 10_000;
+
+/// Maximum scheduled fault actions allowed in a single isolated replay or recorded live history.
+pub const RAFT_MAX_REPLAY_ACTIONS: usize = 16;
+
+/// Maximum trace events returned by an isolated deterministic Raft replay.
+pub const RAFT_MAX_REPLAY_EVENTS: usize = 64;
+
+/// Maximum byte length of a `RaftEventRecord.summary` string.
+pub const RAFT_MAX_EVENT_SUMMARY_BYTES: usize = 128;
+
+/// Maximum byte length of a `RaftActionAck.action_label` string.
+pub const RAFT_MAX_ACTION_LABEL_BYTES: usize = 64;
+
+/// Exact lowercase hex character length of a 64-bit Raft state digest (`16` hex chars).
+pub const RAFT_DIGEST_HEX_LEN: usize = 16;
+
+/// Default deterministic 64-bit seed used on server startup and baseline snapshots.
+pub const RAFT_DEFAULT_SEED: u64 = 42_042;

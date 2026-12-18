@@ -1,0 +1,12 @@
+[package]
+name = "lab-consensus"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+protocol-schema = { path = "../protocol-schema" }
+thiserror.workspace = true
+
+[lints]
+workspace = true

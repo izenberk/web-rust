@@ -11,7 +11,13 @@ use protocol_schema::{
     MAX_ERROR_DETAIL_BYTES, MAX_LOAD_CONCURRENCY, MAX_LOAD_DURATION_MS, MAX_LOAD_PAYLOAD_BYTES,
     MAX_QUEUE_DEPTH, MAX_SAFE_JS_INT, MAX_TRACE_MESSAGE_BYTES, MAX_TRACE_TARGET_BYTES,
     MIN_LOAD_CONCURRENCY, MIN_LOAD_DURATION_MS, MIN_LOAD_PAYLOAD_BYTES, PROTOCOL_VERSION,
-    ProtocolError, ProtocolErrorFrame, QueueStatusSnapshot, RejectionCode, RunTerminationReason,
+    ProtocolError, ProtocolErrorFrame, QueueStatusSnapshot, RAFT_DEFAULT_SEED,
+    RAFT_MAX_COMMAND_BYTES, RAFT_MAX_DELAY_MS, RAFT_MAX_DROP_RATE_PCT, RAFT_MAX_LOG_ENTRIES,
+    RAFT_MAX_REPLAY_ACTIONS, RAFT_MAX_REPLAY_EVENTS, RAFT_MAX_REPLAY_HORIZON_MS, RAFT_NODE_COUNT,
+    RAFT_RECENT_EVENTS_CAP, RAFT_SNAPSHOT_PACKETS_CAP, RaftActionAck, RaftChaosAction,
+    RaftEventKind, RaftEventRecord, RaftLogEntry, RaftNodeView, RaftPacketView, RaftReplayOutcome,
+    RaftReplayRequest, RaftResetRequest, RaftRole, RaftRpcKind, RaftScenarioPreset,
+    RaftScheduledFault, RaftStateSnapshot, RejectionCode, RunTerminationReason,
     SYMPATHY_MAX_ENTITIES, SYMPATHY_MAX_ITERS_PER_THREAD, SYMPATHY_MAX_PASSES,
     SYMPATHY_MAX_SPEEDUP_X100, SYMPATHY_MAX_THREADS, SYMPATHY_MIN_ENTITIES,
     SYMPATHY_MIN_ITERS_PER_THREAD, SYMPATHY_MIN_PASSES, SYMPATHY_MIN_THREADS, ServerEnvelope,
@@ -886,6 +892,21 @@ fn oracle_8_typescript_export_completeness_and_parity() {
         "LoadRunSummary.ts",
         "ProtocolErrorFrame.ts",
         "QueueStatusSnapshot.ts",
+        "RaftActionAck.ts",
+        "RaftChaosAction.ts",
+        "RaftEventKind.ts",
+        "RaftEventRecord.ts",
+        "RaftLogEntry.ts",
+        "RaftNodeView.ts",
+        "RaftPacketView.ts",
+        "RaftReplayOutcome.ts",
+        "RaftReplayRequest.ts",
+        "RaftResetRequest.ts",
+        "RaftRole.ts",
+        "RaftRpcKind.ts",
+        "RaftScenarioPreset.ts",
+        "RaftScheduledFault.ts",
+        "RaftStateSnapshot.ts",
         "RejectionCode.ts",
         "RunTerminationReason.ts",
         "ServerEnvelope.ts",
@@ -942,7 +963,7 @@ fn oracle_8_typescript_export_completeness_and_parity() {
     let expected_owned: BTreeSet<String> = expected_files.iter().map(|s| (*s).to_owned()).collect();
     assert_eq!(
         actual_files, expected_owned,
-        "exported TS bindings must match exact 37 Phase 1 + Sympathy + Binary WAL wire types"
+        "exported TS bindings must match exact 52 Phase 1 + Sympathy + Binary WAL + Raft Chaos wire types"
     );
 
     let client_msg_ts =
@@ -1537,6 +1558,372 @@ fn oracle_10_binary_wal_protocol_contracts_and_validation() {
         validate_server_envelope(&bad_seq),
         Err(ProtocolError::FieldOutOfBounds { field: "seq", .. })
     ));
+}
+
+#[test]
+fn oracle_raft_wire_validation_worst_case_size_and_roundtrip() {
+    // 1. Valid client frames decode cleanly.
+    let valid_frames = [
+        ClientEnvelope {
+            v: PROTOCOL_VERSION,
+            msg: ClientMessage::RaftAction(RaftChaosAction::KillLeader),
+        },
+        ClientEnvelope {
+            v: PROTOCOL_VERSION,
+            msg: ClientMessage::RaftAction(RaftChaosAction::Propose {
+                command: "  tx=42  ".to_owned(),
+                target_node: Some(2),
+            }),
+        },
+        ClientEnvelope {
+            v: PROTOCOL_VERSION,
+            msg: ClientMessage::RaftAction(RaftChaosAction::SetNetworkFaults {
+                delay_ms: RAFT_MAX_DELAY_MS,
+                drop_rate_pct: RAFT_MAX_DROP_RATE_PCT,
+            }),
+        },
+        ClientEnvelope {
+            v: PROTOCOL_VERSION,
+            msg: ClientMessage::RaftReset(RaftResetRequest {
+                seed: RAFT_DEFAULT_SEED,
+            }),
+        },
+        ClientEnvelope {
+            v: PROTOCOL_VERSION,
+            msg: ClientMessage::RaftReplay(RaftReplayRequest {
+                seed: RAFT_DEFAULT_SEED,
+                preset: RaftScenarioPreset::SplitBrainRollback,
+                horizon_ms: 3_000,
+                schedule: vec![],
+            }),
+        },
+        ClientEnvelope {
+            v: PROTOCOL_VERSION,
+            msg: ClientMessage::RaftReplay(RaftReplayRequest {
+                seed: 7,
+                preset: RaftScenarioPreset::CustomSchedule,
+                horizon_ms: 2_000,
+                schedule: vec![RaftScheduledFault {
+                    at_ms: 500,
+                    action: RaftChaosAction::KillNode { node_id: 3 },
+                }],
+            }),
+        },
+    ];
+    for env in &valid_frames {
+        let raw = serde_json::to_vec(env).expect("serialize valid raft client env");
+        assert!(
+            decode_client_frame(&raw).is_ok(),
+            "expected valid raft client frame to decode: {env:?}"
+        );
+    }
+
+    // 2. Hostile / out-of-bounds inputs rejected fail-closed.
+    let invalid_raws: &[&[u8]] = &[
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"kill_node","node_id":0}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"restart_node","node_id":6}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"set_network_faults","delay_ms":1001,"drop_rate_pct":0}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"set_network_faults","delay_ms":0,"drop_rate_pct":51}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"propose","command":"   ","target_node":null}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"propose","command":"012345678901234567890123456789012","target_node":null}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"propose","command":"bad\nline","target_node":null}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"kill_leader","extra":1}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_reset","payload":{"seed":9007199254740992}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_replay","payload":{"seed":1,"preset":"leader_failover","horizon_ms":50,"schedule":[]}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_replay","payload":{"seed":1,"preset":"leader_failover","horizon_ms":10001,"schedule":[]}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_replay","payload":{"seed":1,"preset":"leader_failover","horizon_ms":2000,"schedule":[{"at_ms":100,"action":{"action":"kill_leader"}}]}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_replay","payload":{"seed":1,"preset":"custom_schedule","horizon_ms":500,"schedule":[{"at_ms":600,"action":{"action":"kill_leader"}}]}}}"#,
+    ];
+    for raw in invalid_raws {
+        assert!(
+            decode_client_frame(raw).is_err(),
+            "expected hostile raft frame to fail: {}",
+            String::from_utf8_lossy(raw)
+        );
+    }
+
+    // 3. Worst-case RaftStateSnapshot (5 nodes x 64 max-len entries + 32 packets + 48 events + 16 faults)
+    //    must validate AND serialize strictly below MAX_SERVER_FRAME_BYTES (65,536 B).
+    let max_cmd = "x".repeat(RAFT_MAX_COMMAND_BYTES);
+    let max_log: Vec<RaftLogEntry> = (1..=RAFT_MAX_LOG_ENTRIES)
+        .map(|i| RaftLogEntry {
+            index: i as u32,
+            term: 99,
+            command: max_cmd.clone(),
+        })
+        .collect();
+    let max_nodes: Vec<RaftNodeView> = (1..=RAFT_NODE_COUNT)
+        .map(|id| RaftNodeView {
+            node_id: id,
+            role: if id == 1 {
+                RaftRole::Leader
+            } else {
+                RaftRole::Follower
+            },
+            term: 99,
+            voted_for: Some(1),
+            leader_id: Some(1),
+            alive: true,
+            partition_group: u8::from(id > 3),
+            election_elapsed_ms: 120,
+            election_timeout_ms: 250,
+            commit_index: RAFT_MAX_LOG_ENTRIES as u32,
+            last_log_index: RAFT_MAX_LOG_ENTRIES as u32,
+            last_log_term: 99,
+            log: max_log.clone(),
+        })
+        .collect();
+    let max_packets: Vec<RaftPacketView> = (1..=RAFT_SNAPSHOT_PACKETS_CAP)
+        .map(|i| RaftPacketView {
+            packet_id: i as u64,
+            from: 1,
+            to: 2,
+            kind: RaftRpcKind::AppendEntries,
+            term: 99,
+            sent_at_ms: 9_000,
+            deliver_at_ms: 9_320,
+            entries_count: 64,
+            granted_or_ok: Some(true),
+        })
+        .collect();
+    let max_events: Vec<RaftEventRecord> = (1..=RAFT_RECENT_EVENTS_CAP)
+        .map(|i| RaftEventRecord {
+            seq: i as u64,
+            at_ms: 9_000,
+            term: 99,
+            node_id: Some(1),
+            kind: RaftEventKind::EntryCommitted,
+            summary: "e".repeat(128),
+        })
+        .collect();
+    let max_faults: Vec<RaftScheduledFault> = (0..RAFT_MAX_REPLAY_ACTIONS)
+        .map(|i| RaftScheduledFault {
+            at_ms: (i as u32) * 100,
+            action: RaftChaosAction::Propose {
+                command: max_cmd.clone(),
+                target_node: Some(1),
+            },
+        })
+        .collect();
+
+    let worst_snapshot = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 1,
+        ts_ms: 1_700_000_000_000,
+        msg: ServerMessage::RaftSnapshot(RaftStateSnapshot {
+            seed: MAX_SAFE_JS_INT,
+            tick_ms: 999_990,
+            state_digest_hex: "0123456789abcdef".to_owned(),
+            partition_active: true,
+            delay_ms: RAFT_MAX_DELAY_MS,
+            drop_rate_pct: RAFT_MAX_DROP_RATE_PCT,
+            alive_count: RAFT_NODE_COUNT,
+            quorum_available: true,
+            current_leader: Some(1),
+            highest_term: 99,
+            committed_count: RAFT_MAX_LOG_ENTRIES as u32,
+            elections_started: 12,
+            leader_changes: 5,
+            rollbacks_count: 3,
+            packets_sent: 100_000,
+            packets_delivered: 90_000,
+            packets_dropped_partition: 5_000,
+            packets_dropped_fault: 4_000,
+            packets_dropped_overflow: 1_000,
+            inflight_count: 256,
+            nodes: max_nodes.clone(),
+            inflight_packets: max_packets,
+            recent_events: max_events,
+            recorded_faults: max_faults,
+        }),
+    };
+
+    let mut buf = Vec::new();
+    encode_server_frame(&worst_snapshot, &mut buf).expect("worst-case RaftSnapshot fits < 64 KiB");
+    assert!(
+        buf.len() < protocol_schema::MAX_SERVER_FRAME_BYTES,
+        "worst-case RaftSnapshot encoded to {} B",
+        buf.len()
+    );
+    let roundtrip: ServerEnvelope = serde_json::from_slice(&buf).expect("roundtrip RaftSnapshot");
+    assert_eq!(roundtrip, worst_snapshot);
+
+    // 4. Worst-case RaftReplayOutcome + RaftActionResult round-trip & size check.
+    let max_replay_trace: Vec<RaftEventRecord> = (1..=RAFT_MAX_REPLAY_EVENTS)
+        .map(|i| RaftEventRecord {
+            seq: i as u64,
+            at_ms: 9_000,
+            term: 99,
+            node_id: Some(2),
+            kind: RaftEventKind::LogRolledBack,
+            summary: "r".repeat(128),
+        })
+        .collect();
+    let worst_replay = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 2,
+        ts_ms: 1_700_000_000_000,
+        msg: ServerMessage::RaftReplayResult(RaftReplayOutcome {
+            seed: MAX_SAFE_JS_INT,
+            preset: RaftScenarioPreset::CustomSchedule,
+            horizon_ms: RAFT_MAX_REPLAY_HORIZON_MS,
+            elapsed_us: 1_234,
+            state_digest_hex: "fedcba9876543210".to_owned(),
+            final_term: 99,
+            final_leader: Some(1),
+            committed_count: RAFT_MAX_LOG_ENTRIES as u32,
+            elections_started: 12,
+            leader_changes: 5,
+            rollbacks_count: 3,
+            packets_sent: 5_000,
+            packets_delivered: 4_500,
+            packets_dropped: 500,
+            safety_verified: true,
+            final_nodes: max_nodes,
+            trace: max_replay_trace,
+        }),
+    };
+    encode_server_frame(&worst_replay, &mut buf)
+        .expect("worst-case RaftReplayOutcome fits < 64 KiB");
+    let roundtrip_replay: ServerEnvelope =
+        serde_json::from_slice(&buf).expect("roundtrip RaftReplayOutcome");
+    assert_eq!(roundtrip_replay, worst_replay);
+
+    let ack_env = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 3,
+        ts_ms: 1_700_000_000_000,
+        msg: ServerMessage::RaftActionResult(RaftActionAck {
+            action_label: "kill_leader(N1)".to_owned(),
+            at_ms: 700,
+            term: 2,
+            affected_node: Some(1),
+            log_index: None,
+            committed: false,
+        }),
+    };
+    encode_server_frame(&ack_env, &mut buf).expect("RaftActionResult encodes");
+    let roundtrip_ack: ServerEnvelope =
+        serde_json::from_slice(&buf).expect("roundtrip RaftActionResult");
+    assert_eq!(roundtrip_ack, ack_env);
+
+    // 5. Red-Team matrix: unknown fields on every RaftChaosAction variant, nested schedule,
+    //    control whitespace smuggling, and JSON-escaped worst-case printable ASCII frame cap.
+    let extra_hostiles: &[&[u8]] = &[
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"restart_all","extra":1}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"partition3v2","extra":1}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"heal_network","extra":1}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"kill_node","node_id":1,"extra":1}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"restart_node","node_id":1,"extra":1}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"set_network_faults","delay_ms":10,"drop_rate_pct":5,"extra":1}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"propose","command":"ok","extra":1}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_replay","payload":{"seed":1,"preset":"custom_schedule","horizon_ms":500,"schedule":[{"at_ms":100,"action":{"action":"heal_network","extra":1}}]}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"propose","command":"tab\there"}}}"#,
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"propose","command":"nbsp\u00a0here"}}}"#,
+    ];
+    for raw in extra_hostiles {
+        assert!(
+            decode_client_frame(raw).is_err(),
+            "expected hostile frame rejected: {}",
+            String::from_utf8_lossy(raw)
+        );
+    }
+
+    // Propose omitting optional target_node decodes identically to target_node: null.
+    let omitted_target =
+        br#"{"v":1,"msg":{"type":"raft_action","payload":{"action":"propose","command":"ok=1"}}}"#;
+    assert!(decode_client_frame(omitted_target).is_ok());
+
+    // Worst-case JSON-escaped printable ASCII (`\"` doubles every command & summary byte).
+    let escaped_cmd = "\"".repeat(RAFT_MAX_COMMAND_BYTES);
+    let escaped_log: Vec<RaftLogEntry> = (1..=RAFT_MAX_LOG_ENTRIES)
+        .map(|i| RaftLogEntry {
+            index: i as u32,
+            term: u32::MAX,
+            command: escaped_cmd.clone(),
+        })
+        .collect();
+    let escaped_nodes: Vec<RaftNodeView> = (1..=RAFT_NODE_COUNT)
+        .map(|id| RaftNodeView {
+            node_id: id,
+            role: RaftRole::Follower,
+            term: u32::MAX,
+            voted_for: Some(1),
+            leader_id: Some(1),
+            alive: true,
+            partition_group: 0,
+            election_elapsed_ms: u32::MAX,
+            election_timeout_ms: u32::MAX,
+            commit_index: RAFT_MAX_LOG_ENTRIES as u32,
+            last_log_index: RAFT_MAX_LOG_ENTRIES as u32,
+            last_log_term: u32::MAX,
+            log: escaped_log.clone(),
+        })
+        .collect();
+    let escaped_events: Vec<RaftEventRecord> = (1..=RAFT_RECENT_EVENTS_CAP)
+        .map(|_| RaftEventRecord {
+            seq: MAX_SAFE_JS_INT,
+            at_ms: u32::MAX,
+            term: u32::MAX,
+            node_id: Some(5),
+            kind: RaftEventKind::LogRolledBack,
+            summary: "\"".repeat(128),
+        })
+        .collect();
+    let escaped_snap = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: MAX_SAFE_JS_INT,
+        ts_ms: MAX_SAFE_JS_INT,
+        msg: ServerMessage::RaftSnapshot(RaftStateSnapshot {
+            seed: MAX_SAFE_JS_INT,
+            tick_ms: u32::MAX,
+            state_digest_hex: "0123456789abcdef".to_owned(),
+            partition_active: true,
+            delay_ms: RAFT_MAX_DELAY_MS,
+            drop_rate_pct: RAFT_MAX_DROP_RATE_PCT,
+            alive_count: RAFT_NODE_COUNT,
+            quorum_available: true,
+            current_leader: Some(5),
+            highest_term: u32::MAX,
+            committed_count: RAFT_MAX_LOG_ENTRIES as u32,
+            elections_started: u32::MAX,
+            leader_changes: u32::MAX,
+            rollbacks_count: u32::MAX,
+            packets_sent: MAX_SAFE_JS_INT,
+            packets_delivered: MAX_SAFE_JS_INT,
+            packets_dropped_partition: MAX_SAFE_JS_INT,
+            packets_dropped_fault: MAX_SAFE_JS_INT,
+            packets_dropped_overflow: MAX_SAFE_JS_INT,
+            inflight_count: 256,
+            nodes: escaped_nodes,
+            inflight_packets: (1..=RAFT_SNAPSHOT_PACKETS_CAP)
+                .map(|i| RaftPacketView {
+                    packet_id: MAX_SAFE_JS_INT - (i as u64),
+                    from: 1,
+                    to: 5,
+                    kind: RaftRpcKind::AppendEntriesReply,
+                    term: u32::MAX,
+                    sent_at_ms: u32::MAX,
+                    deliver_at_ms: u32::MAX,
+                    entries_count: 64,
+                    granted_or_ok: Some(false),
+                })
+                .collect(),
+            recent_events: escaped_events,
+            recorded_faults: (0..RAFT_MAX_REPLAY_ACTIONS)
+                .map(|_| RaftScheduledFault {
+                    at_ms: u32::MAX,
+                    action: RaftChaosAction::Propose {
+                        command: escaped_cmd.clone(),
+                        target_node: Some(5),
+                    },
+                })
+                .collect(),
+        }),
+    };
+    encode_server_frame(&escaped_snap, &mut buf)
+        .expect("worst-case JSON-escaped RaftSnapshot must still fit < 64 KiB");
+    assert!(buf.len() < protocol_schema::MAX_SERVER_FRAME_BYTES);
 }
 
 #[test]

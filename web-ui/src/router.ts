@@ -73,6 +73,7 @@ export function routeToPathname(tab: ActiveTab, docsSection: DocsSection): strin
     case "load_arena":
     case "sympathy_lab":
     case "binary_wal":
+    case "raft_chaos":
     case "overview":
       return "/lab";
   }
@@ -180,4 +181,13 @@ export function parseWalDeepLink(search: string): boolean {
   const params = new URLSearchParams(search);
   const rawTab = params.get("tab")?.trim().toLowerCase() ?? "";
   return rawTab === "wal" || rawTab === "binary_wal" || rawTab === "storage";
+}
+
+/**
+ * Returns `true` when `/lab?tab=raft`, `raft_chaos`, or `consensus` deep-links directly to Module 04.
+ */
+export function parseRaftDeepLink(search: string): boolean {
+  const params = new URLSearchParams(search);
+  const rawTab = params.get("tab")?.trim().toLowerCase() ?? "";
+  return rawTab === "raft" || rawTab === "raft_chaos" || rawTab === "consensus";
 }
