@@ -181,7 +181,7 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "content-store"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "ammonia",
  "arc-swap",
@@ -633,7 +633,7 @@ dependencies = [
 
 [[package]]
 name = "lab-consensus"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "protocol-schema",
  "thiserror",
@@ -641,7 +641,7 @@ dependencies = [
 
 [[package]]
 name = "lab-loadtest"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "hdrhistogram",
  "protocol-schema",
@@ -653,7 +653,7 @@ dependencies = [
 
 [[package]]
 name = "lab-storage"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "protocol-schema",
  "thiserror",
@@ -661,7 +661,7 @@ dependencies = [
 
 [[package]]
 name = "lab-sympathy"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "lab-loadtest",
  "protocol-schema",
@@ -926,7 +926,7 @@ dependencies = [
 
 [[package]]
 name = "protocol-schema"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "rkyv",
  "serde",
@@ -1221,7 +1221,7 @@ dependencies = [
 
 [[package]]
 name = "server-control"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "arc-swap",
  "axum",
@@ -1410,7 +1410,7 @@ dependencies = [
 
 [[package]]
 name = "telemetry-alloc"
-version = "1.1.0"
+version = "1.2.0"
 
 [[package]]
 name = "tendril"
@@ -1814,7 +1814,7 @@ dependencies = [
 
 [[package]]
 name = "web-ssr"
-version = "1.1.0"
+version = "1.2.0"
 dependencies = [
  "content-store",
  "serde_json",
