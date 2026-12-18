@@ -1,8 +1,8 @@
 # Requirements Brief: `izenberk.com` Platform Redesign & Owner Article Studio
 
 - **Status:** `LOCKED`
-- **Source Blueprint:** [REDESIGN.md](../REDESIGN.md)
-- **Preserves:** [01-phase1-mvp.md](./01-phase1-mvp.md), [02-arlog-tooling-and-docs.md](./02-arlog-tooling-and-docs.md), [03-responsive-web-ui.md](./03-responsive-web-ui.md), and [ADR-0001](../adr/0001-web-ui-zero-runtime-deps.md)
+- **Source Blueprint:** [REDESIGN.md](../archive/REDESIGN.md)
+- **Preserves:** [01-phase1-mvp.md](./01-phase1-mvp.md), [02-arlog-tooling-and-docs.md](../archive/briefs/02-arlog-tooling-and-docs.md), [03-responsive-web-ui.md](../archive/briefs/03-responsive-web-ui.md), and [ADR-0001](../adr/0001-web-ui-zero-runtime-deps.md)
 
 ## 1. Problem & Success Criteria
 Evolve `izenberk.com` from a single-page telemetry console into a cohesive multi-section engineering platform with an owner-only web Markdown publishing studio, deployed as a single static Linux binary via the existing pull-only release and Cloudflare Tunnel pipeline. This redesign succeeds when:

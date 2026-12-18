@@ -50,7 +50,7 @@
 | [`crates/server-control`](crates/server-control) | Dual Tokio runtimes, trusted-proxy IP extraction (`CF-Connecting-IP` / `XFF` / `X-Real-IP`), fair multiplayer queue, slow-viewer cutoff, and `rust-embed` static UI router |
 | [`web-ui`](web-ui) | Zero-runtime-dependency TypeScript SPA (Vite + Vitest), `O(1)` bounded ring buffers, HiDPI `<canvas>` sparklines & A/B latency charts, strict CSP (`script-src 'self'; style-src 'self'`) |
 | [`ops`](ops) & [`.github/workflows/release.yml`](.github/workflows/release.yml) | Static `musl` release pipeline, hardened `systemd` unit template with cgroup caps, pull-only SHA256-verified VPS updater, and local mock-server test harness |
-| [`docs`](docs) | Architecture blueprint ([`BLUEPRINT.md`](docs/BLUEPRINT.md)), locked brief ([`01-phase1-mvp.md`](docs/briefs/01-phase1-mvp.md)), JIT specs (`docs/specs/01..06`), ADR ([`ADR-0001`](docs/adr/0001-web-ui-zero-runtime-deps.md)), and [`DEPLOY_SPEC.md`](docs/DEPLOY_SPEC.md) |
+| [`docs`](docs/README.md) | Documentation index ([`docs/README.md`](docs/README.md)), architecture blueprint ([`BLUEPRINT.md`](docs/BLUEPRINT.md)), deployment runbook ([`DEPLOY_SPEC.md`](docs/DEPLOY_SPEC.md)), Thai lab guides (`docs/labs/`), active briefs & specs (`docs/briefs/`, `docs/specs/`), ADR ([`ADR-0001`](docs/adr/0001-web-ui-zero-runtime-deps.md)), and historical archive (`docs/archive/`) |
 
 ---
 
@@ -110,7 +110,7 @@ This enforces:
 
 ## Production Deployment (Pull-Only GitHub Releases)
 
-The VPS pulls signed/checksummed static Linux binaries outbound-only — CI holds **zero** SSH keys or VPS credentials. See [`docs/DEPLOY_SPEC.md`](docs/DEPLOY_SPEC.md) and [`docs/specs/06-vps-deploy.md`](docs/specs/06-vps-deploy.md) for the full bootstrap checklist.
+The VPS pulls signed/checksummed static Linux binaries outbound-only — CI holds **zero** SSH keys or VPS credentials. See [`docs/DEPLOY_SPEC.md`](docs/DEPLOY_SPEC.md) and [`docs/specs/19-automated-pull-cicd.md`](docs/specs/19-automated-pull-cicd.md) for the full bootstrap checklist.
 
 1. **Publish a release tag:**
    ```bash

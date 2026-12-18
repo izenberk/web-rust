@@ -2,7 +2,7 @@
 
 - **Status:** `ACCEPTED` (Phase 1 Audit Decision 2 — Option A)
 - **Date:** `2026-12-01`
-- **Linked Spec:** [05-web-ui-mvp.md](../specs/05-web-ui-mvp.md)
+- **Linked Spec:** [05-web-ui-mvp.md](../archive/specs/05-web-ui-mvp.md) (archived; superseded by [09-platform-redesign.md](../specs/09-platform-redesign.md))
 - **Diverges From:** [BLUEPRINT.md](../BLUEPRINT.md) §5 ("Vanilla TypeScript + Tailwind + `uPlot`")
 
 ## Context
