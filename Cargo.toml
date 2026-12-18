@@ -5,6 +5,7 @@ members = [
     "crates/telemetry-alloc",
     "crates/lab-loadtest",
     "crates/lab-sympathy",
+    "crates/lab-storage",
     "crates/content-store",
     "crates/web-ssr",
     "crates/server-control",

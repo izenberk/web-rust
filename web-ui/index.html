@@ -164,10 +164,17 @@
               <span class="module-pill module-pill-live mono">LIVE</span>
             </button>
 
-            <button type="button" role="tab" class="module-tab module-tab-locked" aria-selected="false" disabled>
+            <button
+              id="mod-binary-wal"
+              type="button"
+              role="tab"
+              class="module-tab"
+              aria-controls="panel-binary-wal"
+              aria-selected="false"
+            >
               <span class="module-code mono">03</span>
               <span class="module-name">Binary WAL</span>
-              <span class="module-pill mono">P2</span>
+              <span class="module-pill module-pill-live mono">LIVE</span>
             </button>
 
             <button type="button" role="tab" class="module-tab module-tab-locked" aria-selected="false" disabled>
@@ -667,6 +674,333 @@
                     <td colspan="8" class="muted empty-cell">
                       No live Sympathy Lab runs recorded in this session yet — run False Sharing or AoS vs. SoA above.
                     </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <!-- MODULE 03: CUSTOM BINARY WAL & STORAGE INSPECTOR -->
+        <section
+          id="panel-binary-wal"
+          class="arena-stack"
+          role="tabpanel"
+          aria-labelledby="mod-binary-wal"
+          hidden
+        >
+          <!-- Top WAL Engine Telemetry Strip -->
+          <section class="lab-card" aria-label="Binary WAL Storage Metrics">
+            <div class="card-header-row">
+              <div>
+                <div class="card-kicker mono">APPEND-ONLY LOG · IEEE CRC32 · 8192-BIT BLOOM FILTER</div>
+                <h1 class="card-title">Binary WAL Engine Telemetry</h1>
+              </div>
+              <span id="wal-source-badge" class="term-badge term-warn mono">BASELINE SEED</span>
+            </div>
+            <div class="wal-stats-grid mono">
+              <div class="wal-stat-cell">
+                <span class="wal-stat-label">ACTIVE SEGMENT</span>
+                <span id="wal-stat-segment" class="wal-stat-val">seg #1 · 402 B / 256 KiB</span>
+              </div>
+              <div class="wal-stat-cell">
+                <span class="wal-stat-label">RING QUOTA (2 MiB CAP)</span>
+                <span id="wal-stat-ring" class="wal-stat-val">1 / 8 segs (402 B)</span>
+              </div>
+              <div class="wal-stat-cell">
+                <span class="wal-stat-label">MEMTABLE / LOG</span>
+                <span id="wal-stat-keys" class="wal-stat-val">4 keys · 4 frames</span>
+              </div>
+              <div class="wal-stat-cell">
+                <span class="wal-stat-label">BLOOM FILTER (k=5)</span>
+                <span id="wal-stat-bloom" class="wal-stat-val">20/8192 bits (0.00% FPR)</span>
+              </div>
+              <div class="wal-stat-cell">
+                <span class="wal-stat-label">LAST WRITE</span>
+                <span id="wal-stat-write-us" class="wal-stat-val">14 us</span>
+              </div>
+              <div class="wal-stat-cell">
+                <span class="wal-stat-label">LAST OS FSYNC</span>
+                <span id="wal-stat-fsync-us" class="wal-stat-val">480 us</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- 2-Column Interactive WAL Deck -->
+          <div class="arena-top-grid">
+            <!-- Left Column: Append & Bloom Lookup -->
+            <div class="wal-left-stack">
+              <form id="wal-append-form" class="lab-card control-card" novalidate>
+                <div class="card-header-row">
+                  <div>
+                    <div class="card-kicker mono">SEQUENTIAL APPEND + OS SYNC_DATA</div>
+                    <h2 class="card-title">Append Frame</h2>
+                  </div>
+                  <span class="rate-chip mono">1 write / IP / 1s</span>
+                </div>
+                <div class="field-row">
+                  <label class="field">
+                    <span class="field-label mono">KEY (1..64 ASCII B)</span>
+                    <input
+                      id="wal-input-key"
+                      name="key"
+                      type="text"
+                      class="input mono"
+                      maxlength="64"
+                      value="guest:hello"
+                      placeholder="e.g. guest:hello"
+                      required
+                    />
+                  </label>
+                  <label class="field">
+                    <span class="field-label mono">VALUE (1..256 ASCII B)</span>
+                    <input
+                      id="wal-input-value"
+                      name="value"
+                      type="text"
+                      class="input mono"
+                      maxlength="256"
+                      value="Verified binary WAL append with real fsync"
+                      placeholder="Printable ASCII payload"
+                      required
+                    />
+                  </label>
+                </div>
+                <div class="preset-row">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    data-wal-preset="1"
+                    data-wal-key="guest:hello"
+                    data-wal-val="Verified binary WAL append with real fsync"
+                  >
+                    Guest Entry
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    data-wal-preset="2"
+                    data-wal-key="bench:p99"
+                    data-wal-val="Dedicated rt-workload WAL lane stays responsive during Load Arena"
+                  >
+                    Latency Note
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    data-wal-preset="3"
+                    data-wal-key="wal:framing"
+                    data-wal-val="Upserted latest offset in MemTable while preserving append-only log"
+                  >
+                    Upsert Key
+                  </button>
+                </div>
+                <div id="wal-append-error" class="form-error mono" hidden role="alert"></div>
+                <div id="wal-append-receipt" class="wal-receipt mono" hidden role="status"></div>
+                <button id="btn-wal-append" type="submit" class="btn btn-primary" disabled>
+                  Append &amp; Fsync to Disk
+                </button>
+              </form>
+
+              <form id="wal-lookup-form" class="lab-card control-card" novalidate>
+                <div class="card-header-row">
+                  <div>
+                    <div class="card-kicker mono">O(1) BLOOM PROBE -&gt; INDEX -&gt; DISK OFFSET READ</div>
+                    <h2 class="card-title">Point Lookup</h2>
+                  </div>
+                  <span class="rate-chip mono">1 read / IP / 250ms</span>
+                </div>
+                <label class="field">
+                  <span class="field-label mono">LOOKUP KEY</span>
+                  <input
+                    id="wal-lookup-key"
+                    name="lookup_key"
+                    type="text"
+                    class="input mono"
+                    maxlength="64"
+                    value="missing:probe"
+                    placeholder="Try missing:probe or wal:framing"
+                    required
+                  />
+                </label>
+                <div class="preset-row">
+                  <button type="button" class="btn btn-ghost btn-xs" data-wal-lookup="missing:probe">
+                    Absent Key (Bloom Reject)
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-xs" data-wal-lookup="wal:framing">
+                    Seed Key (Disk Hit)
+                  </button>
+                  <button type="button" class="btn btn-ghost btn-xs" data-wal-lookup="arch:runtime">
+                    arch:runtime
+                  </button>
+                </div>
+                <div id="wal-lookup-error" class="form-error mono" hidden role="alert"></div>
+                <button id="btn-wal-lookup" type="submit" class="btn btn-secondary" disabled>
+                  Probe Bloom Filter &amp; Read
+                </button>
+                <div id="wal-lookup-result" class="wal-result-box">
+                  <div class="wal-empty mono">
+                    Run a lookup to probe the 5-hash Bloom filter before touching disk.
+                  </div>
+                </div>
+              </form>
+            </div>
+
+            <!-- Right Column: Bit-Flip & Crash Recovery Simulator -->
+            <section class="lab-card wal-fault-card" aria-label="Bit-Flip and Crash Recovery Simulator">
+              <div class="card-header-row">
+                <div>
+                  <div class="card-kicker mono">NON-DESTRUCTIVE ISOLATED SNAPSHOT REPLAY</div>
+                  <h2 class="card-title">Bit-Flip &amp; Crash Recovery Simulator</h2>
+                </div>
+                <span class="term-badge term-ok mono">ISOLATED COPY</span>
+              </div>
+
+              <form id="wal-fault-form" class="wal-fault-form" novalidate>
+                <div class="field-row">
+                  <label class="field">
+                    <span class="field-label mono">FAULT INJECTION MODE</span>
+                    <select id="wal-fault-kind" name="fault" class="input mono">
+                      <option value="bit_flip_payload">Single-Bit Flip — Payload Byte (CRC32 Mismatch)</option>
+                      <option value="bit_flip_header">Single-Bit Flip — Header Timestamp (CRC32 Mismatch)</option>
+                      <option value="torn_write_tail">Torn Write — Truncated Tail Mid-Frame</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span class="field-label mono">TARGET SEQ (OPTIONAL)</span>
+                    <input
+                      id="wal-fault-seq"
+                      name="target_seq"
+                      type="number"
+                      min="1"
+                      class="input mono"
+                      placeholder="Latest frame"
+                    />
+                  </label>
+                </div>
+                <button id="btn-wal-run-fault" type="submit" class="btn btn-danger" disabled>
+                  Inject Fault &amp; Run WAL Replay
+                </button>
+              </form>
+
+              <div id="wal-fault-result" class="wal-result-box">
+                <div class="wal-empty mono">
+                  Inject a single-bit flip or torn tail into an isolated segment copy to watch CRC32 detection &amp; WAL replay.
+                </div>
+              </div>
+
+              <div class="table-wrap wal-steps-wrap" tabindex="0" role="region" aria-label="WAL Replay Trace Steps">
+                <table class="data-table mono">
+                  <thead>
+                    <tr>
+                      <th scope="col">Step</th>
+                      <th scope="col">Offset / Len</th>
+                      <th scope="col">Key</th>
+                      <th scope="col">Stored CRC32</th>
+                      <th scope="col">Verdict</th>
+                    </tr>
+                  </thead>
+                  <tbody id="wal-fault-steps-body">
+                    <tr>
+                      <td colspan="5" class="table-empty">No isolated replay trace yet.</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+
+          <!-- Color-Coded Binary Hex Inspector -->
+          <section class="lab-card" aria-label="Binary WAL Hex Inspector">
+            <div class="card-header-row">
+              <div>
+                <div class="card-kicker mono">EXACT ON-DISK BYTE LAYOUT (LITTLE-ENDIAN)</div>
+                <h2 id="wal-hex-title" class="card-title">Frame #2 — "wal:framing"</h2>
+              </div>
+              <span id="wal-hex-meta" class="mono muted">seg #1 · +0x63 · 99 B</span>
+            </div>
+
+            <div class="hex-legend mono" aria-label="Binary Frame Region Legend">
+              <span class="hex-chip hex-crc">0..4 CRC32</span>
+              <span class="hex-chip hex-ts">4..12 Timestamp</span>
+              <span class="hex-chip hex-klen">12..14 KeyLen</span>
+              <span class="hex-chip hex-vlen">14..18 ValLen</span>
+              <span class="hex-chip hex-key">Key ASCII</span>
+              <span class="hex-chip hex-val">Value ASCII</span>
+              <span class="hex-chip hex-corrupt">Mutated Byte</span>
+            </div>
+
+            <div id="wal-hex-body" class="hex-dump" tabindex="0" role="region" aria-label="Hex Byte Dump">
+              <div class="hex-row mono">
+                <span class="hex-offset">0x000063</span>
+                <span class="hex-bytes">
+                  <span class="hex-byte hex-crc">96</span><span class="hex-byte hex-crc">62</span><span class="hex-byte hex-crc">5f</span><span class="hex-byte hex-crc">45</span><span class="hex-byte hex-ts">01</span><span class="hex-byte hex-ts">d4</span><span class="hex-byte hex-ts">a5</span><span class="hex-byte hex-ts">93</span><span class="hex-byte hex-ts">8b</span><span class="hex-byte hex-ts">01</span><span class="hex-byte hex-ts">00</span><span class="hex-byte hex-ts">00</span><span class="hex-byte hex-klen">0b</span><span class="hex-byte hex-klen">00</span><span class="hex-byte hex-vlen">46</span><span class="hex-byte hex-vlen">00</span>
+                </span>
+                <span class="hex-ascii">.b_E........F.</span>
+              </div>
+              <div class="hex-row mono">
+                <span class="hex-offset">0x000073</span>
+                <span class="hex-bytes">
+                  <span class="hex-byte hex-vlen">00</span><span class="hex-byte hex-vlen">00</span><span class="hex-byte hex-key">77</span><span class="hex-byte hex-key">61</span><span class="hex-byte hex-key">6c</span><span class="hex-byte hex-key">3a</span><span class="hex-byte hex-key">66</span><span class="hex-byte hex-key">72</span><span class="hex-byte hex-key">61</span><span class="hex-byte hex-key">6d</span><span class="hex-byte hex-key">69</span><span class="hex-byte hex-key">6e</span><span class="hex-byte hex-key">67</span><span class="hex-byte hex-val">31</span><span class="hex-byte hex-val">38</span><span class="hex-byte hex-val">42</span>
+                </span>
+                <span class="hex-ascii">..wal:framing18B</span>
+              </div>
+            </div>
+          </section>
+
+          <!-- Recent Persisted WAL Frames -->
+          <section class="lab-card history-card" aria-label="Recent Binary WAL Frames">
+            <div class="card-header-row">
+              <div>
+                <div class="card-kicker mono">SHARED APPEND-ONLY LOG STREAM</div>
+                <h2 id="wal-frames-title" class="card-title">Recent WAL Frames (Latest 24)</h2>
+              </div>
+              <span class="mono muted history-hint">Click Hex or Bit-Flip on any surviving frame</span>
+            </div>
+            <div class="table-wrap" tabindex="0" role="region" aria-labelledby="wal-frames-title">
+              <table class="data-table mono">
+                <thead>
+                  <tr>
+                    <th scope="col">Seq</th>
+                    <th scope="col">Seg + Offset</th>
+                    <th scope="col">Len</th>
+                    <th scope="col">CRC32</th>
+                    <th scope="col">Key</th>
+                    <th scope="col">Inspect</th>
+                  </tr>
+                </thead>
+                <tbody id="wal-frames-body">
+                  <tr>
+                    <td class="mono">#4</td>
+                    <td class="mono">seg 1 +0x12e</td>
+                    <td class="mono">100 B</td>
+                    <td class="mono">CRC32</td>
+                    <td class="mono">fault:recovery</td>
+                    <td class="mono">Seeded</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">#3</td>
+                    <td class="mono">seg 1 +0xc6</td>
+                    <td class="mono">104 B</td>
+                    <td class="mono">CRC32</td>
+                    <td class="mono">bloom:filter</td>
+                    <td class="mono">Seeded</td>
+                  </tr>
+                  <tr class="wal-row-active">
+                    <td class="mono">#2</td>
+                    <td class="mono">seg 1 +0x63</td>
+                    <td class="mono">99 B</td>
+                    <td class="mono">CRC32</td>
+                    <td class="mono">wal:framing</td>
+                    <td class="mono">Seeded</td>
+                  </tr>
+                  <tr>
+                    <td class="mono">#1</td>
+                    <td class="mono">seg 1 +0x0</td>
+                    <td class="mono">99 B</td>
+                    <td class="mono">CRC32</td>
+                    <td class="mono">arch:runtime</td>
+                    <td class="mono">Seeded</td>
                   </tr>
                 </tbody>
               </table>

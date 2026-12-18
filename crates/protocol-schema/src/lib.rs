@@ -13,6 +13,7 @@
 pub mod bench;
 pub mod constants;
 pub mod error;
+pub mod wal;
 pub mod wire;
 
 pub use bench::{
@@ -27,9 +28,18 @@ pub use constants::{
     MIN_LOAD_PAYLOAD_BYTES, PROTOCOL_VERSION, SYMPATHY_HALF_TIMEOUT_MS, SYMPATHY_MAX_ENTITIES,
     SYMPATHY_MAX_ITERS_PER_THREAD, SYMPATHY_MAX_PASSES, SYMPATHY_MAX_SPEEDUP_X100,
     SYMPATHY_MAX_THREADS, SYMPATHY_MIN_ENTITIES, SYMPATHY_MIN_ITERS_PER_THREAD,
-    SYMPATHY_MIN_PASSES, SYMPATHY_MIN_THREADS,
+    SYMPATHY_MIN_PASSES, SYMPATHY_MIN_THREADS, WAL_BLOOM_BITS, WAL_BLOOM_HASHES,
+    WAL_FRAME_HEADER_BYTES, WAL_MAX_FRAME_BYTES, WAL_MAX_HEX_CHARS, WAL_MAX_KEY_BYTES,
+    WAL_MAX_REPLAY_STEPS, WAL_MAX_SEGMENTS, WAL_MAX_VALUE_BYTES, WAL_MIN_KEY_BYTES,
+    WAL_MIN_VALUE_BYTES, WAL_RECENT_FRAMES_CAP, WAL_SEGMENT_MAX_BYTES,
 };
 pub use error::ProtocolError;
+pub use wal::{
+    ValidatedWalAppend, ValidatedWalFaultSim, ValidatedWalInspectFrame, ValidatedWalLookup,
+    WalAppendOutcome, WalAppendRequest, WalFaultKind, WalFaultSimRequest, WalFaultSimulation,
+    WalFrameDetail, WalFrameSummary, WalInspectFrameRequest, WalLookupOutcome, WalLookupRequest,
+    WalLookupStatus, WalReplayStep, WalReplayStepStatus, WalStateSnapshot, validate_ascii_field,
+};
 pub use wire::{
     ClientEnvelope, ClientMessage, ErrorCode, LatencyPercentilesUs, LoadBenchmarkMode,
     LoadJobRequest, LoadProgressTick, LoadRunSummary, ProtocolErrorFrame, QueueStatusSnapshot,

@@ -2,6 +2,9 @@
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TEST_WAL_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 use lab_loadtest::RunnerConfig;
 use web_ssr::DEFAULT_SITE_ORIGIN;
@@ -47,6 +50,8 @@ pub struct ServerConfig {
     pub control_worker_threads: usize,
     /// Directory persisting owner-authored Markdown articles on disk.
     pub content_data_dir: PathBuf,
+    /// Directory persisting Binary WAL segment files (`wal-XXXXXXXX.log`).
+    pub wal_data_dir: PathBuf,
     /// Canonical public site origin used for canonical links, sitemap, and RSS.
     pub site_origin: String,
     /// Optional owner admin authentication (`None` disables `/admin/*` fail-closed with `404`).
@@ -75,6 +80,11 @@ impl Default for ServerConfig {
             slow_viewer_timeout_ms: SLOW_VIEWER_TIMEOUT_MS,
             control_worker_threads: default_control_worker_threads(),
             content_data_dir: std::env::temp_dir().join("izenberk-test-articles"),
+            wal_data_dir: std::env::temp_dir().join(format!(
+                "izenberk-test-wal-{}-{}",
+                std::process::id(),
+                TEST_WAL_COUNTER.fetch_add(1, Ordering::Relaxed)
+            )),
             site_origin: DEFAULT_SITE_ORIGIN.to_owned(),
             admin_auth: None,
         }
@@ -168,6 +178,11 @@ impl ServerConfig {
         cfg.content_data_dir = match read_optional_env("CONTENT_DATA_DIR", "content_data_dir")? {
             Some(dir) if !dir.trim().is_empty() => PathBuf::from(dir.trim()),
             _ => PathBuf::from("data/articles"),
+        };
+
+        cfg.wal_data_dir = match read_optional_env("WAL_DATA_DIR", "wal_data_dir")? {
+            Some(dir) if !dir.trim().is_empty() => PathBuf::from(dir.trim()),
+            _ => PathBuf::from("data/wal"),
         };
 
         if let Some(origin) = read_optional_env("SITE_ORIGIN", "site_origin")? {

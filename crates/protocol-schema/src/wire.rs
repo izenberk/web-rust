@@ -14,6 +14,13 @@ use crate::constants::{
     SYMPATHY_MIN_ITERS_PER_THREAD, SYMPATHY_MIN_PASSES, SYMPATHY_MIN_THREADS,
 };
 use crate::error::ProtocolError;
+use crate::wal::{
+    ValidatedWalAppend, ValidatedWalFaultSim, ValidatedWalInspectFrame, ValidatedWalLookup,
+    WalAppendOutcome, WalAppendRequest, WalFaultSimRequest, WalFaultSimulation, WalFrameDetail,
+    WalInspectFrameRequest, WalLookupOutcome, WalLookupRequest, WalStateSnapshot,
+    validate_wal_append_outcome, validate_wal_fault_sim, validate_wal_frame_detail,
+    validate_wal_lookup_outcome, validate_wal_snapshot,
+};
 
 /// Top-level versioned envelope sent from Browser -> Control Plane.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -37,6 +44,10 @@ pub enum ClientMessage {
         #[ts(type = "number")]
         client_ts_ms: u64,
     },
+    WalAppend(WalAppendRequest),
+    WalLookup(WalLookupRequest),
+    WalInspectFrame(WalInspectFrameRequest),
+    WalSimulateFault(WalFaultSimRequest),
 }
 
 /// Unvalidated Load Arena job parameters as decoded from client JSON.
@@ -265,12 +276,16 @@ impl TryFrom<SympathyJobRequest> for ValidatedSympathyJob {
 }
 
 /// Validated client command returned by [`decode_client_frame`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ValidatedClientCommand {
     SubmitLoadJob(ValidatedLoadJob),
     SubmitSympathyJob(ValidatedSympathyJob),
     CancelQueuedJob { job_id: u64 },
     Ping { client_ts_ms: u64 },
+    WalAppend(ValidatedWalAppend),
+    WalLookup(ValidatedWalLookup),
+    WalInspectFrame(ValidatedWalInspectFrame),
+    WalSimulateFault(ValidatedWalFaultSim),
 }
 
 /// Top-level versioned envelope sent from Control Plane -> Browser.
@@ -313,6 +328,11 @@ pub enum ServerMessage {
     LoadCompleted(LoadRunSummary),
     SympathyProgress(SympathyProgressTick),
     SympathyCompleted(SympathyRunSummary),
+    WalSnapshot(WalStateSnapshot),
+    WalAppendResult(WalAppendOutcome),
+    WalLookupResult(WalLookupOutcome),
+    WalFrameInspection(WalFrameDetail),
+    WalFaultResult(WalFaultSimulation),
     TraceEvent(TraceLogEvent),
     ServerError(ProtocolErrorFrame),
 }
@@ -494,6 +514,7 @@ pub enum RejectionCode {
     JobNotCancellable,
     InvalidRequest,
     ServerBusy,
+    WalNotFound,
 }
 
 /// Wire-level error code sent inside [`ProtocolErrorFrame`].
@@ -575,6 +596,10 @@ enum StrictClientMessage {
     SubmitSympathyJob(StrictSympathyJobRequest),
     CancelQueuedJob { job_id: u64 },
     Ping { client_ts_ms: u64 },
+    WalAppend(WalAppendRequest),
+    WalLookup(WalLookupRequest),
+    WalInspectFrame(WalInspectFrameRequest),
+    WalSimulateFault(WalFaultSimRequest),
 }
 
 /// Decodes and validates an incoming client WebSocket frame in strict fail-closed order.
@@ -630,6 +655,18 @@ pub fn decode_client_frame(raw: &[u8]) -> Result<ValidatedClientCommand, Protoco
             check_safe_u64("client_ts_ms", client_ts_ms)?;
             Ok(ValidatedClientCommand::Ping { client_ts_ms })
         }
+        StrictClientMessage::WalAppend(req) => Ok(ValidatedClientCommand::WalAppend(
+            ValidatedWalAppend::try_from(req)?,
+        )),
+        StrictClientMessage::WalLookup(req) => Ok(ValidatedClientCommand::WalLookup(
+            ValidatedWalLookup::try_from(req)?,
+        )),
+        StrictClientMessage::WalInspectFrame(req) => Ok(ValidatedClientCommand::WalInspectFrame(
+            ValidatedWalInspectFrame::try_from(req)?,
+        )),
+        StrictClientMessage::WalSimulateFault(req) => Ok(ValidatedClientCommand::WalSimulateFault(
+            ValidatedWalFaultSim::try_from(req)?,
+        )),
     }
 }
 
@@ -820,6 +857,11 @@ pub fn validate_server_envelope(env: &ServerEnvelope) -> Result<(), ProtocolErro
             validate_sympathy_half(&s.optimized)?;
             Ok(())
         }
+        ServerMessage::WalSnapshot(s) => validate_wal_snapshot(s),
+        ServerMessage::WalAppendResult(a) => validate_wal_append_outcome(a),
+        ServerMessage::WalLookupResult(l) => validate_wal_lookup_outcome(l),
+        ServerMessage::WalFrameInspection(d) => validate_wal_frame_detail(d),
+        ServerMessage::WalFaultResult(f) => validate_wal_fault_sim(f),
         ServerMessage::TraceEvent(t) => {
             check_safe_u64("ts_us", t.ts_us)?;
             if t.target.len() > MAX_TRACE_TARGET_BYTES {

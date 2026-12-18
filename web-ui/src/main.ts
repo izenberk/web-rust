@@ -1,5 +1,5 @@
 import { MissionControlWsClient, resolveWebSocketUrl } from "./net/wsClient";
-import { parseLabPresetQuery, parseSympathyDeepLink } from "./router";
+import { parseLabPresetQuery, parseSympathyDeepLink, parseWalDeepLink } from "./router";
 import {
   DEFAULT_SLOT_A_BASELINE,
   DEFAULT_SYMPATHY_BASELINE,
@@ -12,12 +12,21 @@ import { MissionControlView } from "./ui/missionControlView";
 import { initialTraceDrawerOpenForViewport } from "./ui/responsive";
 
 function bootstrap(): void {
-  const sympathyDeepLink = parseSympathyDeepLink(window.location.search);
+  const walDeepLink = parseWalDeepLink(window.location.search);
+  const sympathyDeepLink = walDeepLink
+    ? { kind: "none" as const }
+    : parseSympathyDeepLink(window.location.search);
   const presetResult =
-    sympathyDeepLink.kind === "none" ? parseLabPresetQuery(window.location.search) : { kind: "none" as const };
+    !walDeepLink && sympathyDeepLink.kind === "none"
+      ? parseLabPresetQuery(window.location.search)
+      : { kind: "none" as const };
 
   let state: MissionControlState = createInitialState({
-    tab: sympathyDeepLink.kind !== "none" ? "sympathy_lab" : "load_arena",
+    tab: walDeepLink
+      ? "binary_wal"
+      : sympathyDeepLink.kind !== "none"
+        ? "sympathy_lab"
+        : "load_arena",
     docsSection: "arlog",
     traceDrawerOpen: initialTraceDrawerOpenForViewport(window.innerWidth),
     initialSlotA: DEFAULT_SLOT_A_BASELINE,
@@ -42,6 +51,30 @@ function bootstrap(): void {
     },
     submitSympathyJob: (req) => {
       const res = wsClient.sendCommand({ type: "submit_sympathy_job", payload: req });
+      if (!res.ok) {
+        dispatch({ type: "set_notice", notice: { kind: "error", text: res.error } });
+      }
+    },
+    walAppend: (req) => {
+      const res = wsClient.sendCommand({ type: "wal_append", payload: req });
+      if (!res.ok) {
+        dispatch({ type: "set_notice", notice: { kind: "error", text: res.error } });
+      }
+    },
+    walLookup: (req) => {
+      const res = wsClient.sendCommand({ type: "wal_lookup", payload: req });
+      if (!res.ok) {
+        dispatch({ type: "set_notice", notice: { kind: "error", text: res.error } });
+      }
+    },
+    walInspectFrame: (seq) => {
+      const res = wsClient.sendCommand({ type: "wal_inspect_frame", payload: { seq } });
+      if (!res.ok) {
+        dispatch({ type: "set_notice", notice: { kind: "error", text: res.error } });
+      }
+    },
+    walSimulateFault: (req) => {
+      const res = wsClient.sendCommand({ type: "wal_simulate_fault", payload: req });
       if (!res.ok) {
         dispatch({ type: "set_notice", notice: { kind: "error", text: res.error } });
       }

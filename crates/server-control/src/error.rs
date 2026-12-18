@@ -36,6 +36,10 @@ pub enum ServerControlError {
     #[error("failed to initialize content store: {detail}")]
     ContentStoreInit { detail: String },
 
+    /// Failed to initialize the on-disk [`lab_storage::WalEngine`].
+    #[error("failed to initialize binary WAL store: {detail}")]
+    WalStoreInit { detail: String },
+
     /// Building either `rt-control` or `rt-workload` Tokio runtime failed.
     #[error("failed to build Tokio runtime `{name}`")]
     RuntimeBuildFailed { name: &'static str },

@@ -3,4 +3,4 @@
 /**
  * Reason a job submission or cancellation request was rejected.
  */
-export type RejectionCode = "queue_full" | "rate_limited" | "client_already_queued" | "job_not_cancellable" | "invalid_request" | "server_busy";
+export type RejectionCode = "queue_full" | "rate_limited" | "client_already_queued" | "job_not_cancellable" | "invalid_request" | "server_busy" | "wal_not_found";

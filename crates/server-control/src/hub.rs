@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+use arc_swap::ArcSwap;
 use content_store::ContentStore;
 use lab_loadtest::{LoadArena, StopSignal};
 use lab_sympathy::{
@@ -16,19 +17,20 @@ use lab_sympathy::{
 use protocol_schema::{
     LoadProgressTick, MAX_SAFE_JS_INT, QueueStatusSnapshot, RejectionCode,
     SYMPATHY_HALF_TIMEOUT_MS, SYMPATHY_MIN_THREADS, ServerMessage, SympathyProgressTick,
-    TelemetrySnapshot, TraceLogEvent, ValidatedLoadJob, ValidatedSympathyJob,
+    TelemetrySnapshot, TraceLogEvent, ValidatedLoadJob, ValidatedSympathyJob, WalStateSnapshot,
 };
 use telemetry_alloc::{AllocSnapshot, read_process_rss_bytes};
 use tokio::sync::{Notify, broadcast, mpsc, watch};
 use tokio::time::MissedTickBehavior;
 
-use crate::WORKLOAD_DISPATCH_CAPACITY;
 use crate::admin_auth::AdminAuthConfig;
 use crate::config::ServerConfig;
 use crate::scheduler::{
     CancelOutcome, ConnectionId, ConnectionRejectReason, QueuedJob, Scheduler, SubmitOutcome,
     WorkloadJob,
 };
+use crate::wal_worker::{WalCommand, WalRateLimiter, WalWorkItem};
+use crate::{WAL_CHANNEL_CAPACITY, WORKLOAD_DISPATCH_CAPACITY};
 
 /// Injectable lock-free heap snapshot provider (wraps [`telemetry_alloc::TrackingAllocator::snapshot`]).
 pub type AllocSnapshotFn = Arc<dyn Fn() -> AllocSnapshot + Send + Sync>;
@@ -54,6 +56,10 @@ pub struct ControlHub {
     telemetry_tx: watch::Sender<(u64, Option<TelemetrySnapshot>)>,
     progress_tx: watch::Sender<(u64, Option<LoadProgressTick>)>,
     sympathy_progress_tx: watch::Sender<(u64, Option<SympathyProgressTick>)>,
+    wal_snapshot: Arc<ArcSwap<WalStateSnapshot>>,
+    wal_snapshot_tx: watch::Sender<(u64, WalStateSnapshot)>,
+    wal_tx: mpsc::Sender<WalWorkItem>,
+    wal_rate_limiter: Mutex<WalRateLimiter>,
     queue_gen_tx: watch::Sender<u64>,
     trace_tx: broadcast::Sender<TraceLogEvent>,
     dispatch_tx: mpsc::Sender<QueuedJob>,
@@ -61,18 +67,24 @@ pub struct ControlHub {
 }
 
 impl ControlHub {
-    /// Constructs a new [`ControlHub`] and returns the bounded workload dispatch receiver
-    /// consumed by [`run_workload_coordinator`].
+    /// Constructs a new [`ControlHub`] and returns the bounded workload dispatch and WAL I/O
+    /// receivers consumed by [`run_workload_coordinator`] and `run_wal_worker`.
     #[must_use]
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         config: ServerConfig,
         arena: Arc<LoadArena>,
         sympathy_arena: Arc<SympathyArena>,
         content_store: Arc<ContentStore>,
+        initial_wal_snapshot: WalStateSnapshot,
         alloc_snapshot: AllocSnapshotFn,
         trace_tx: broadcast::Sender<TraceLogEvent>,
         shutdown_rx: watch::Receiver<bool>,
-    ) -> (Arc<Self>, mpsc::Receiver<QueuedJob>) {
+    ) -> (
+        Arc<Self>,
+        mpsc::Receiver<QueuedJob>,
+        mpsc::Receiver<WalWorkItem>,
+    ) {
         let scheduler = Scheduler::new(
             config.max_viewers,
             config.max_connections_per_ip,
@@ -82,6 +94,9 @@ impl ControlHub {
         let (telemetry_tx, _) = watch::channel((0u64, None));
         let (progress_tx, _) = watch::channel((0u64, None));
         let (sympathy_progress_tx, _) = watch::channel((0u64, None));
+        let wal_snapshot = Arc::new(ArcSwap::from_pointee(initial_wal_snapshot.clone()));
+        let (wal_snapshot_tx, _) = watch::channel((0u64, initial_wal_snapshot));
+        let (wal_tx, wal_rx) = mpsc::channel(WAL_CHANNEL_CAPACITY);
         let (queue_gen_tx, _) = watch::channel(0u64);
         let (dispatch_tx, dispatch_rx) = mpsc::channel(WORKLOAD_DISPATCH_CAPACITY);
 
@@ -99,13 +114,17 @@ impl ControlHub {
             telemetry_tx,
             progress_tx,
             sympathy_progress_tx,
+            wal_snapshot,
+            wal_snapshot_tx,
+            wal_tx,
+            wal_rate_limiter: Mutex::new(WalRateLimiter::default()),
             queue_gen_tx,
             trace_tx,
             dispatch_tx,
             shutdown_rx,
         });
 
-        (hub, dispatch_rx)
+        (hub, dispatch_rx, wal_rx)
     }
 
     /// Returns a reference to the validated server configuration.
@@ -379,6 +398,86 @@ impl ControlHub {
         &self,
     ) -> watch::Receiver<(u64, Option<SympathyProgressTick>)> {
         self.sympathy_progress_tx.subscribe()
+    }
+
+    /// Returns the latest lock-free Binary WAL snapshot (zero disk I/O on `rt-control`).
+    #[must_use]
+    pub fn latest_wal_snapshot(&self) -> WalStateSnapshot {
+        (**self.wal_snapshot.load()).clone()
+    }
+
+    /// Subscribes to latest-wins Binary WAL snapshot updates emitted after committed appends.
+    #[must_use]
+    pub fn subscribe_wal_snapshot(&self) -> watch::Receiver<(u64, WalStateSnapshot)> {
+        self.wal_snapshot_tx.subscribe()
+    }
+
+    /// Atomically publishes a fresh Binary WAL snapshot to `ArcSwap` and all `/lab` spectators.
+    pub fn publish_wal_snapshot(&self, snapshot: WalStateSnapshot) {
+        self.wal_snapshot.store(Arc::new(snapshot.clone()));
+        self.wal_snapshot_tx.send_modify(|(generation, slot)| {
+            *generation = generation.wrapping_add(1);
+            *slot = snapshot;
+        });
+    }
+
+    /// Validates per-IP WAL cooldown and dispatches a validated WAL command onto the dedicated
+    /// serialized WAL I/O worker lane (independent of the 5 s CPU benchmark queue).
+    pub fn handle_wal_command(&self, conn_id: ConnectionId, ip: IpAddr, cmd: WalCommand) {
+        if *self.shutdown_rx.borrow() {
+            self.send_direct(
+                conn_id,
+                ServerMessage::JobRejected {
+                    code: RejectionCode::ServerBusy,
+                    retry_after_ms: None,
+                },
+            );
+            return;
+        }
+
+        let now_ms = self.uptime_ms();
+        let is_write = cmd.is_write();
+        {
+            let limiter = lock_unpoisoned(&self.wal_rate_limiter);
+            if let Err(retry_after_ms) = limiter.check(ip, now_ms, is_write) {
+                self.send_direct(
+                    conn_id,
+                    ServerMessage::JobRejected {
+                        code: RejectionCode::RateLimited,
+                        retry_after_ms: Some(retry_after_ms),
+                    },
+                );
+                return;
+            }
+        }
+
+        match self.wal_tx.try_reserve() {
+            Ok(permit) => {
+                {
+                    let mut limiter = lock_unpoisoned(&self.wal_rate_limiter);
+                    limiter.record(ip, now_ms, is_write);
+                }
+                permit.send(WalWorkItem { conn_id, cmd });
+            }
+            Err(mpsc::error::TrySendError::Full(())) => {
+                self.send_direct(
+                    conn_id,
+                    ServerMessage::JobRejected {
+                        code: RejectionCode::QueueFull,
+                        retry_after_ms: None,
+                    },
+                );
+            }
+            Err(mpsc::error::TrySendError::Closed(())) => {
+                self.send_direct(
+                    conn_id,
+                    ServerMessage::JobRejected {
+                        code: RejectionCode::ServerBusy,
+                        retry_after_ms: None,
+                    },
+                );
+            }
+        }
     }
 
     /// Subscribes to global queue state generation bumps.

@@ -72,6 +72,7 @@ export function routeToPathname(tab: ActiveTab, docsSection: DocsSection): strin
       }
     case "load_arena":
     case "sympathy_lab":
+    case "binary_wal":
     case "overview":
       return "/lab";
   }
@@ -170,4 +171,13 @@ export function parseSympathyDeepLink(search: string): SympathyDeepLinkResult {
     };
   }
   return { kind: "valid", request: checked.value };
+}
+
+/**
+ * Returns `true` when `/lab?tab=wal` or `/lab?tab=binary_wal` deep-links directly to Module 03.
+ */
+export function parseWalDeepLink(search: string): boolean {
+  const params = new URLSearchParams(search);
+  const rawTab = params.get("tab")?.trim().toLowerCase() ?? "";
+  return rawTab === "wal" || rawTab === "binary_wal" || rawTab === "storage";
 }

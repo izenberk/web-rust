@@ -24,6 +24,7 @@ use crate::hub::ControlHub;
 use crate::ip::{ForwardingHeaders, extract_client_ip_from_headers};
 use crate::scheduler::{ConnectionId, ConnectionRejectReason};
 use crate::trace::truncate_utf8;
+use crate::wal_worker::WalCommand;
 use crate::{CONTROL_MAILBOX_CAPACITY, MAX_CONSECUTIVE_PROTOCOL_ERRORS};
 
 /// RAII guard guaranteeing connection slot cleanup even if an HTTP upgrade aborts early.
@@ -212,6 +213,18 @@ async fn run_ws_reader(
                     ValidatedClientCommand::CancelQueuedJob { job_id } => {
                         let _ = hub.handle_cancel(conn_id, client_ip, job_id);
                     }
+                    ValidatedClientCommand::WalAppend(req) => {
+                        hub.handle_wal_command(conn_id, client_ip, WalCommand::Append(req));
+                    }
+                    ValidatedClientCommand::WalLookup(req) => {
+                        hub.handle_wal_command(conn_id, client_ip, WalCommand::Lookup(req));
+                    }
+                    ValidatedClientCommand::WalInspectFrame(req) => {
+                        hub.handle_wal_command(conn_id, client_ip, WalCommand::InspectFrame(req));
+                    }
+                    ValidatedClientCommand::WalSimulateFault(req) => {
+                        hub.handle_wal_command(conn_id, client_ip, WalCommand::SimulateFault(req));
+                    }
                 }
             }
             Err(proto_err) => {
@@ -268,6 +281,7 @@ async fn run_ws_writer(
     let mut telemetry_rx = hub.subscribe_telemetry();
     let mut progress_rx = hub.subscribe_progress();
     let mut sympathy_progress_rx = hub.subscribe_sympathy_progress();
+    let mut wal_snapshot_rx = hub.subscribe_wal_snapshot();
     let mut queue_gen_rx = hub.subscribe_queue_gen();
     let mut trace_rx = hub.subscribe_trace();
     let mut shutdown_rx = hub.subscribe_shutdown();
@@ -280,6 +294,7 @@ async fn run_ws_writer(
     let mut last_telemetry_gen = telemetry_rx.borrow_and_update().0;
     let mut last_progress_gen = progress_rx.borrow_and_update().0;
     let mut last_sympathy_progress_gen = sympathy_progress_rx.borrow_and_update().0;
+    let _ = wal_snapshot_rx.borrow_and_update();
     let _ = queue_gen_rx.borrow_and_update();
 
     // Send initial personalized QueueStatus immediately on connect.
@@ -290,6 +305,23 @@ async fn run_ws_writer(
             &mut encode_buf,
             &mut seq,
             ServerMessage::QueueStatus(initial_queue),
+            slow_timeout,
+            telemetry_budget,
+        )
+        .await,
+        SendOutcome::Sent { .. }
+    ) {
+        return;
+    }
+
+    // Send initial Binary WAL snapshot immediately from lock-free ArcSwap (zero disk I/O).
+    let initial_wal = hub.latest_wal_snapshot();
+    if !matches!(
+        send_server_message(
+            &mut ws_sink,
+            &mut encode_buf,
+            &mut seq,
+            ServerMessage::WalSnapshot(initial_wal),
             slow_timeout,
             telemetry_budget,
         )
@@ -449,6 +481,33 @@ async fn run_ws_writer(
                             disconnect_slow_consumer(&mut ws_sink, &mut encode_buf, &mut seq).await;
                             return;
                         }
+                    }
+                }
+            }
+
+            // 3c. Latest-wins Binary WAL snapshot updates broadcast after committed appends.
+            res = wal_snapshot_rx.changed() => {
+                if res.is_err() {
+                    return;
+                }
+                let (_, snap) = wal_snapshot_rx.borrow_and_update().clone();
+                match send_server_message(
+                    &mut ws_sink,
+                    &mut encode_buf,
+                    &mut seq,
+                    ServerMessage::WalSnapshot(snap),
+                    send_budget,
+                    telemetry_budget,
+                ).await {
+                    SendOutcome::Sent { slow_send } => {
+                        if slow_send {
+                            lag_since.get_or_insert_with(Instant::now);
+                        }
+                    }
+                    SendOutcome::Disconnected => return,
+                    SendOutcome::TimedOut => {
+                        disconnect_slow_consumer(&mut ws_sink, &mut encode_buf, &mut seq).await;
+                        return;
                     }
                 }
             }

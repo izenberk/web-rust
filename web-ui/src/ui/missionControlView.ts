@@ -2,6 +2,9 @@ import type { LoadBenchmarkMode } from "../generated/protocol/LoadBenchmarkMode"
 import type { LoadJobRequest } from "../generated/protocol/LoadJobRequest";
 import type { LoadRunSummary } from "../generated/protocol/LoadRunSummary";
 import type { SympathyJobRequest } from "../generated/protocol/SympathyJobRequest";
+import type { WalAppendRequest } from "../generated/protocol/WalAppendRequest";
+import type { WalFaultSimRequest } from "../generated/protocol/WalFaultSimRequest";
+import type { WalLookupRequest } from "../generated/protocol/WalLookupRequest";
 import {
   drawAbComparisonChart,
   drawLatencyTrend,
@@ -31,11 +34,16 @@ import {
   type TraceFilterLevel,
 } from "../state/store";
 import { SympathyLabView } from "./sympathyView";
+import { BinaryWalView } from "./walView";
 
 export interface ViewActions {
   readonly dispatch: (event: StoreEvent) => void;
   readonly submitJob: (req: LoadJobRequest) => void;
   readonly submitSympathyJob: (req: SympathyJobRequest) => void;
+  readonly walAppend: (req: WalAppendRequest) => void;
+  readonly walLookup: (req: WalLookupRequest) => void;
+  readonly walInspectFrame: (seq: number) => void;
+  readonly walSimulateFault: (req: WalFaultSimRequest) => void;
   readonly cancelJob: (jobId: number) => void;
   readonly reconnect: () => void;
 }
@@ -88,11 +96,14 @@ export class MissionControlView {
   private readonly stageMain = requireEl<HTMLElement>("stage-main");
   private readonly tabLoadArena = requireEl<HTMLButtonElement>("mod-load-arena");
   private readonly tabSympathyLab = requireEl<HTMLButtonElement>("mod-sympathy-lab");
+  private readonly tabBinaryWal = requireEl<HTMLButtonElement>("mod-binary-wal");
   private readonly panelLoadArena = requireEl<HTMLElement>("panel-load-arena");
   private readonly panelSympathyLab = requireEl<HTMLElement>("panel-sympathy-lab");
+  private readonly panelBinaryWal = requireEl<HTMLElement>("panel-binary-wal");
   private readonly navSeqMeta = requireEl<HTMLElement>("nav-seq-meta");
   private readonly globalNotice = requireEl<HTMLElement>("global-notice");
   private readonly sympathyView: SympathyLabView;
+  private readonly walView: BinaryWalView;
 
   // Queue & form
   private readonly queueBanner = requireEl<HTMLElement>("queue-banner");
@@ -148,6 +159,12 @@ export class MissionControlView {
   constructor(actions: ViewActions) {
     this.actions = actions;
     this.sympathyView = new SympathyLabView(actions.submitSympathyJob);
+    this.walView = new BinaryWalView({
+      append: actions.walAppend,
+      lookup: actions.walLookup,
+      inspectFrame: actions.walInspectFrame,
+      simulateFault: actions.walSimulateFault,
+    });
     this.bindEvents();
   }
 
@@ -195,24 +212,35 @@ export class MissionControlView {
       this.sympathyView.invalidateCanvases();
       this.actions.dispatch({ type: "select_tab", tab: "sympathy_lab" });
     };
+    const selectWalTab = (): void => {
+      this.actions.dispatch({ type: "select_tab", tab: "binary_wal" });
+    };
     this.tabLoadArena.addEventListener("click", selectLoadTab);
     this.tabSympathyLab.addEventListener("click", selectSympathyTab);
+    this.tabBinaryWal.addEventListener("click", selectWalTab);
 
-    // Accessible ARIA tablist ArrowLeft / ArrowRight keyboard navigation
+    // Accessible ARIA tablist ArrowLeft / ArrowRight keyboard navigation across all 3 live tabs
+    const orderedTabs: readonly { el: HTMLButtonElement; select: () => void }[] = [
+      { el: this.tabLoadArena, select: selectLoadTab },
+      { el: this.tabSympathyLab, select: selectSympathyTab },
+      { el: this.tabBinaryWal, select: selectWalTab },
+    ];
     const handleTabKeyDown = (ev: KeyboardEvent): void => {
       if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") {
         ev.preventDefault();
-        if (document.activeElement === this.tabLoadArena) {
-          this.tabSympathyLab.focus();
-          selectSympathyTab();
-        } else {
-          this.tabLoadArena.focus();
-          selectLoadTab();
+        const curIdx = orderedTabs.findIndex((t) => t.el === document.activeElement);
+        const step = ev.key === "ArrowRight" ? 1 : -1;
+        const nextIdx = (curIdx + step + orderedTabs.length) % orderedTabs.length;
+        const next = orderedTabs[nextIdx];
+        if (next) {
+          next.el.focus();
+          next.select();
         }
       }
     };
     this.tabLoadArena.addEventListener("keydown", handleTabKeyDown);
     this.tabSympathyLab.addEventListener("keydown", handleTabKeyDown);
+    this.tabBinaryWal.addEventListener("keydown", handleTabKeyDown);
 
     this.btnCancelJob.addEventListener("click", () => {
       const q = this.latestState?.queueStatus;
@@ -340,16 +368,22 @@ export class MissionControlView {
     this.renderLoadArena(state);
     if (state.activeTab === "sympathy_lab") {
       this.sympathyView.render(state);
+    } else if (state.activeTab === "binary_wal") {
+      this.walView.render(state);
     }
     this.renderTraceDrawer(state);
   }
 
   private renderActiveTab(state: MissionControlState): void {
     const isSympathy = state.activeTab === "sympathy_lab";
-    this.tabLoadArena.setAttribute("aria-selected", String(!isSympathy));
+    const isWal = state.activeTab === "binary_wal";
+    const isLoad = !isSympathy && !isWal;
+    this.tabLoadArena.setAttribute("aria-selected", String(isLoad));
     this.tabSympathyLab.setAttribute("aria-selected", String(isSympathy));
-    this.panelLoadArena.hidden = isSympathy;
+    this.tabBinaryWal.setAttribute("aria-selected", String(isWal));
+    this.panelLoadArena.hidden = !isLoad;
     this.panelSympathyLab.hidden = !isSympathy;
+    this.panelBinaryWal.hidden = !isWal;
   }
 
   private renderHud(state: MissionControlState): void {

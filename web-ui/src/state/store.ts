@@ -8,6 +8,17 @@ import type { SympathyRunSummary } from "../generated/protocol/SympathyRunSummar
 import type { TelemetrySnapshot } from "../generated/protocol/TelemetrySnapshot";
 import type { TraceLevel } from "../generated/protocol/TraceLevel";
 import type { TraceLogEvent } from "../generated/protocol/TraceLogEvent";
+import type { WalAppendOutcome } from "../generated/protocol/WalAppendOutcome";
+import type { WalFaultSimulation } from "../generated/protocol/WalFaultSimulation";
+import type { WalFrameDetail } from "../generated/protocol/WalFrameDetail";
+import type { WalLookupOutcome } from "../generated/protocol/WalLookupOutcome";
+import type { WalStateSnapshot } from "../generated/protocol/WalStateSnapshot";
+import {
+  WAL_BLOOM_BITS,
+  WAL_BLOOM_HASHES,
+  WAL_MAX_SEGMENTS,
+  WAL_SEGMENT_MAX_BYTES,
+} from "../protocol/constants";
 import {
   formatModeShort,
   formatSpeedupX100,
@@ -25,7 +36,7 @@ export const RECONNECT_MAX_MS = 10_000;
 export const RECONNECT_JITTER_MS = 250;
 export const PING_INTERVAL_MS = 2_000;
 
-export type ActiveTab = "overview" | "load_arena" | "sympathy_lab" | "arlog" | "docs";
+export type ActiveTab = "overview" | "load_arena" | "sympathy_lab" | "binary_wal" | "arlog" | "docs";
 export type DocsSection = "arlog" | "skills" | "mission_control";
 export type TraceFilterLevel = "all" | TraceLevel;
 
@@ -83,6 +94,12 @@ export interface MissionControlState {
   readonly latestSympathy: SympathyRunSummary;
   readonly sympathyIsBaseline: boolean;
   readonly sympathyHistory: RingBuffer<SympathyRunEntry>;
+  readonly walSnapshot: WalStateSnapshot;
+  readonly walIsBaseline: boolean;
+  readonly walLastAppend: WalAppendOutcome | null;
+  readonly walLastLookup: WalLookupOutcome | null;
+  readonly walInspectedFrame: WalFrameDetail;
+  readonly walLastFault: WalFaultSimulation | null;
   readonly traces: RingBuffer<TraceLogEvent>;
   readonly traceFilter: TraceFilterLevel;
   readonly tracePaused: boolean;
@@ -204,6 +221,125 @@ export const DEFAULT_SYMPATHY_BASELINE: SympathyRunSummary = {
   alloc_count_delta: 0,
 };
 
+/** Pure IEEE 802.3 CRC32 (0xEDB88320) matching `crates/lab-storage/src/crc32.rs`. */
+export function crc32IeeeBytes(bytes: Uint8Array): number {
+  let crc = 0xffff_ffff;
+  for (let i = 0; i < bytes.length; i += 1) {
+    crc ^= bytes[i] ?? 0;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc & 1) !== 0 ? 0xedb8_8320 ^ (crc >>> 1) : crc >>> 1;
+    }
+  }
+  return (~crc) >>> 0;
+}
+
+function buildSeedWalFrame(
+  seq: number,
+  offset: number,
+  timestampMs: number,
+  key: string,
+  value: string,
+): WalFrameDetail {
+  const frameLen = 18 + key.length + value.length;
+  const buf = new Uint8Array(frameLen);
+  const view = new DataView(buf.buffer);
+  const tsLo = timestampMs >>> 0;
+  const tsHi = Math.floor(timestampMs / 0x1_0000_0000) >>> 0;
+  view.setUint32(4, tsLo, true);
+  view.setUint32(8, tsHi, true);
+  view.setUint16(12, key.length, true);
+  view.setUint32(14, value.length, true);
+  for (let i = 0; i < key.length; i += 1) {
+    buf[18 + i] = key.charCodeAt(i);
+  }
+  for (let i = 0; i < value.length; i += 1) {
+    buf[18 + key.length + i] = value.charCodeAt(i);
+  }
+  const crc = crc32IeeeBytes(buf.subarray(4));
+  view.setUint32(0, crc, true);
+  let hex = "";
+  for (let i = 0; i < buf.length; i += 1) {
+    hex += (buf[i] ?? 0).toString(16).padStart(2, "0");
+  }
+  return {
+    summary: {
+      seq,
+      segment_id: 1,
+      offset,
+      frame_len: frameLen,
+      crc32: crc,
+      timestamp_ms: timestampMs,
+      key,
+      value,
+    },
+    frame_hex: hex,
+    key_offset: 18,
+    key_len: key.length,
+    value_offset: 18 + key.length,
+    value_len: value.length,
+  };
+}
+
+const SEED_FRAME_1 = buildSeedWalFrame(
+  1,
+  0,
+  1_700_000_000_000,
+  "arch:runtime",
+  "Dual Tokio runtimes isolate rt-control SSR from rt-workload WAL fsync",
+);
+const SEED_FRAME_2 = buildSeedWalFrame(
+  2,
+  SEED_FRAME_1.summary.frame_len,
+  1_700_000_000_001,
+  "wal:framing",
+  "18B LE header: crc32(4) + ts_ms(8) + key_len(2) + val_len(4) + payload",
+);
+const SEED_FRAME_3 = buildSeedWalFrame(
+  3,
+  SEED_FRAME_2.summary.offset + SEED_FRAME_2.summary.frame_len,
+  1_700_000_000_002,
+  "bloom:filter",
+  "8192-bit 5-hash Bloom filter rejects absent keys in O(1) with 0 disk reads",
+);
+const SEED_FRAME_4 = buildSeedWalFrame(
+  4,
+  SEED_FRAME_3.summary.offset + SEED_FRAME_3.summary.frame_len,
+  1_700_000_000_003,
+  "fault:recovery",
+  "Isolated snapshot bit-flip & torn-tail replay validates CRC32 safely",
+);
+const SEED_TOTAL_BYTES = SEED_FRAME_4.summary.offset + SEED_FRAME_4.summary.frame_len;
+
+/**
+ * Deterministic initial Binary WAL snapshot & Hex frame detail shown before `/ws` connects
+ * so tab `03 Binary WAL` renders true IEEE 802.3 CRC32 bytes and exact offsets.
+ */
+export const DEFAULT_WAL_FRAME_DETAIL: WalFrameDetail = SEED_FRAME_2;
+
+export const DEFAULT_WAL_BASELINE: WalStateSnapshot = {
+  active_segment_id: 1,
+  active_segment_bytes: SEED_TOTAL_BYTES,
+  segment_max_bytes: WAL_SEGMENT_MAX_BYTES,
+  segment_count: 1,
+  max_segments: WAL_MAX_SEGMENTS,
+  total_disk_bytes: SEED_TOTAL_BYTES,
+  total_frames: 4,
+  live_keys: 4,
+  rotation_count: 0,
+  bloom_bits: WAL_BLOOM_BITS,
+  bloom_hashes: WAL_BLOOM_HASHES,
+  bloom_set_bits: 20,
+  bloom_fpr_x10000: 0,
+  last_write_us: 14,
+  last_fsync_us: 480,
+  recent_frames: [
+    SEED_FRAME_4.summary,
+    SEED_FRAME_3.summary,
+    SEED_FRAME_2.summary,
+    SEED_FRAME_1.summary,
+  ],
+};
+
 export function createInitialState(initialRoute?: {
   readonly tab: ActiveTab;
   readonly docsSection: DocsSection;
@@ -237,6 +373,12 @@ export function createInitialState(initialRoute?: {
     latestSympathy: initialRoute?.initialSympathy ?? DEFAULT_SYMPATHY_BASELINE,
     sympathyIsBaseline: true,
     sympathyHistory: new RingBuffer<SympathyRunEntry>(RUN_HISTORY_CAP),
+    walSnapshot: DEFAULT_WAL_BASELINE,
+    walIsBaseline: true,
+    walLastAppend: null,
+    walLastLookup: null,
+    walInspectedFrame: DEFAULT_WAL_FRAME_DETAIL,
+    walLastFault: null,
     traces: new RingBuffer<TraceLogEvent>(TRACE_BUFFER_CAP),
     traceFilter: "all",
     tracePaused: false,
@@ -262,6 +404,8 @@ function formatRejectionNotice(code: RejectionCode, retryAfterMs: number | null)
       return "Server rejected invalid benchmark parameters.";
     case "server_busy":
       return "Control plane temporarily busy; please retry shortly.";
+    case "wal_not_found":
+      return "Requested WAL frame was not found (already rotated out or invalid seq).";
   }
 }
 
@@ -643,6 +787,59 @@ export function reduceState(state: MissionControlState, event: StoreEvent): Miss
             notice: {
               kind: summary.terminated_reason === "timeout_clamped" ? "warn" : "info",
               text: `Run #${summary.job_id} (${formatSympathyModeShort(summary.mode)}) finished in ${summary.elapsed_ms} ms — ${formatSpeedupX100(summary.speedup_x100)}${clampedSuffix}.`,
+            },
+          };
+        }
+
+        case "wal_snapshot":
+          return {
+            ...base,
+            walSnapshot: msg.payload,
+            walIsBaseline: false,
+          };
+
+        case "wal_append_result": {
+          const out = msg.payload;
+          const rotNote = out.rotated
+            ? ` · rotated segment (evicted ${out.evicted_segments})`
+            : "";
+          return {
+            ...base,
+            walLastAppend: out,
+            walInspectedFrame: out.frame,
+            walLastFault: null,
+            notice: {
+              kind: "info",
+              text: `Appended seq #${out.frame.summary.seq} ("${out.frame.summary.key}") @ seg ${out.frame.summary.segment_id} +0x${out.frame.summary.offset.toString(16)} (write ${out.write_us} us, fsync ${out.fsync_us} us${rotNote}).`,
+            },
+          };
+        }
+
+        case "wal_lookup_result": {
+          const out = msg.payload;
+          return {
+            ...base,
+            walLastLookup: out,
+            walInspectedFrame: out.frame ?? state.walInspectedFrame,
+            walLastFault: out.frame ? null : state.walLastFault,
+          };
+        }
+
+        case "wal_frame_inspection":
+          return {
+            ...base,
+            walInspectedFrame: msg.payload,
+            walLastFault: null,
+          };
+
+        case "wal_fault_result": {
+          const sim = msg.payload;
+          return {
+            ...base,
+            walLastFault: sim,
+            notice: {
+              kind: "info",
+              text: `Isolated ${sim.fault} on seq #${sim.target_seq}: recovered ${sim.valid_frames_recovered}/${sim.total_frames_before} frames, truncated ${sim.truncated_bytes} B (live WAL untouched).`,
             },
           };
         }

@@ -31,3 +31,17 @@ export const SYMPATHY_MIN_PASSES = 1;
 export const SYMPATHY_MAX_PASSES = 16;
 export const SYMPATHY_HALF_TIMEOUT_MS = 2_250;
 export const SYMPATHY_MAX_SPEEDUP_X100 = 100_000;
+
+export const WAL_MIN_KEY_BYTES = 1;
+export const WAL_MAX_KEY_BYTES = 64;
+export const WAL_MIN_VALUE_BYTES = 1;
+export const WAL_MAX_VALUE_BYTES = 256;
+export const WAL_FRAME_HEADER_BYTES = 18;
+export const WAL_MAX_FRAME_BYTES = WAL_FRAME_HEADER_BYTES + WAL_MAX_KEY_BYTES + WAL_MAX_VALUE_BYTES;
+export const WAL_SEGMENT_MAX_BYTES = 262_144;
+export const WAL_MAX_SEGMENTS = 8;
+export const WAL_BLOOM_BITS = 8_192;
+export const WAL_BLOOM_HASHES = 5;
+export const WAL_RECENT_FRAMES_CAP = 24;
+export const WAL_MAX_REPLAY_STEPS = 32;
+export const WAL_MAX_HEX_CHARS = WAL_MAX_FRAME_BYTES * 2;

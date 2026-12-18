@@ -86,3 +86,43 @@ pub const SYMPATHY_HALF_TIMEOUT_MS: u32 = 2_250;
 
 /// Ceiling on fixed-point speedup multiplier (`100_000` == `1000.00x`).
 pub const SYMPATHY_MAX_SPEEDUP_X100: u32 = 100_000;
+
+/// Minimum printable-ASCII key byte length for Binary WAL entries.
+pub const WAL_MIN_KEY_BYTES: usize = 1;
+
+/// Maximum printable-ASCII key byte length for Binary WAL entries.
+pub const WAL_MAX_KEY_BYTES: usize = 64;
+
+/// Minimum printable-ASCII value byte length for Binary WAL entries.
+pub const WAL_MIN_VALUE_BYTES: usize = 1;
+
+/// Maximum printable-ASCII value byte length for Binary WAL entries.
+pub const WAL_MAX_VALUE_BYTES: usize = 256;
+
+/// Fixed binary header byte width (`crc32:4 + timestamp_ms:8 + key_len:2 + val_len:4`).
+pub const WAL_FRAME_HEADER_BYTES: usize = 18;
+
+/// Maximum encoded Binary WAL frame size in bytes (`18 + 64 + 256 = 338`).
+pub const WAL_MAX_FRAME_BYTES: usize =
+    WAL_FRAME_HEADER_BYTES + WAL_MAX_KEY_BYTES + WAL_MAX_VALUE_BYTES;
+
+/// Maximum size in bytes of a single WAL segment file (`256 KiB`).
+pub const WAL_SEGMENT_MAX_BYTES: u32 = 262_144;
+
+/// Maximum number of retained WAL segment files (`8 x 256 KiB = 2 MiB` ceiling).
+pub const WAL_MAX_SEGMENTS: u16 = 8;
+
+/// Fixed Bloom filter bit-array width (`8,192` bits = `1 KiB`).
+pub const WAL_BLOOM_BITS: u32 = 8_192;
+
+/// Number of independent Bloom filter hash probes per key.
+pub const WAL_BLOOM_HASHES: u8 = 5;
+
+/// Maximum number of recent WAL frames included in a live `WalStateSnapshot`.
+pub const WAL_RECENT_FRAMES_CAP: usize = 24;
+
+/// Maximum number of replay trace steps returned by a fault simulation.
+pub const WAL_MAX_REPLAY_STEPS: usize = 32;
+
+/// Maximum hex-encoded string length for a single WAL frame (`338 * 2 = 676`).
+pub const WAL_MAX_HEX_CHARS: usize = WAL_MAX_FRAME_BYTES * 2;

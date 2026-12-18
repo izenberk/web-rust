@@ -8,8 +8,13 @@ import type { SympathyProgressTick } from "./SympathyProgressTick";
 import type { SympathyRunSummary } from "./SympathyRunSummary";
 import type { TelemetrySnapshot } from "./TelemetrySnapshot";
 import type { TraceLogEvent } from "./TraceLogEvent";
+import type { WalAppendOutcome } from "./WalAppendOutcome";
+import type { WalFaultSimulation } from "./WalFaultSimulation";
+import type { WalFrameDetail } from "./WalFrameDetail";
+import type { WalLookupOutcome } from "./WalLookupOutcome";
+import type { WalStateSnapshot } from "./WalStateSnapshot";
 
 /**
  * Server-emitted Phase 1 messages.
  */
-export type ServerMessage = { "type": "pong", "payload": { client_ts_ms: number, server_ts_ms: number, } } | { "type": "telemetry_tick", "payload": TelemetrySnapshot } | { "type": "queue_status", "payload": QueueStatusSnapshot } | { "type": "job_accepted", "payload": { job_id: number, queue_position: number, } } | { "type": "job_cancelled", "payload": { job_id: number, } } | { "type": "job_rejected", "payload": { code: RejectionCode, retry_after_ms: number | null, } } | { "type": "load_progress", "payload": LoadProgressTick } | { "type": "load_completed", "payload": LoadRunSummary } | { "type": "sympathy_progress", "payload": SympathyProgressTick } | { "type": "sympathy_completed", "payload": SympathyRunSummary } | { "type": "trace_event", "payload": TraceLogEvent } | { "type": "server_error", "payload": ProtocolErrorFrame };
+export type ServerMessage = { "type": "pong", "payload": { client_ts_ms: number, server_ts_ms: number, } } | { "type": "telemetry_tick", "payload": TelemetrySnapshot } | { "type": "queue_status", "payload": QueueStatusSnapshot } | { "type": "job_accepted", "payload": { job_id: number, queue_position: number, } } | { "type": "job_cancelled", "payload": { job_id: number, } } | { "type": "job_rejected", "payload": { code: RejectionCode, retry_after_ms: number | null, } } | { "type": "load_progress", "payload": LoadProgressTick } | { "type": "load_completed", "payload": LoadRunSummary } | { "type": "sympathy_progress", "payload": SympathyProgressTick } | { "type": "sympathy_completed", "payload": SympathyRunSummary } | { "type": "wal_snapshot", "payload": WalStateSnapshot } | { "type": "wal_append_result", "payload": WalAppendOutcome } | { "type": "wal_lookup_result", "payload": WalLookupOutcome } | { "type": "wal_frame_inspection", "payload": WalFrameDetail } | { "type": "wal_fault_result", "payload": WalFaultSimulation } | { "type": "trace_event", "payload": TraceLogEvent } | { "type": "server_error", "payload": ProtocolErrorFrame };

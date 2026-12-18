@@ -46,6 +46,24 @@ import {
   SYMPATHY_MIN_PASSES,
   SYMPATHY_MIN_THREADS,
 } from "./constants";
+import {
+  parseWalAppendOutcome,
+  parseWalFaultSimulation,
+  parseWalFrameDetail,
+  parseWalLookupOutcome,
+  parseWalStateSnapshot,
+  validateWalAppendRequest,
+  validateWalFaultSimRequest,
+  validateWalInspectFrameRequest,
+  validateWalLookupRequest,
+} from "./walCodec";
+
+export {
+  validateWalAppendRequest,
+  validateWalFaultSimRequest,
+  validateWalInspectFrameRequest,
+  validateWalLookupRequest,
+};
 
 export type CodecErrorCode =
   | "frame_too_large"
@@ -92,6 +110,7 @@ const REJECTION_CODES = new Set<RejectionCode>([
   "job_not_cancellable",
   "invalid_request",
   "server_busy",
+  "wal_not_found",
 ]);
 
 const ERROR_CODES = new Set<ErrorCode>([
@@ -287,6 +306,38 @@ export function encodeClientCommand(msg: ClientMessage): Result<string, CodecErr
         return err("out_of_bounds", "client_ts_ms must be a non-negative safe integer");
       }
       validatedMsg = { type: "ping", payload: { client_ts_ms: msg.payload.client_ts_ms } };
+      break;
+    }
+    case "wal_append": {
+      const checked = validateWalAppendRequest(msg.payload);
+      if (!checked.ok) {
+        return checked;
+      }
+      validatedMsg = { type: "wal_append", payload: checked.value };
+      break;
+    }
+    case "wal_lookup": {
+      const checked = validateWalLookupRequest(msg.payload);
+      if (!checked.ok) {
+        return checked;
+      }
+      validatedMsg = { type: "wal_lookup", payload: checked.value };
+      break;
+    }
+    case "wal_inspect_frame": {
+      const checked = validateWalInspectFrameRequest(msg.payload);
+      if (!checked.ok) {
+        return checked;
+      }
+      validatedMsg = { type: "wal_inspect_frame", payload: checked.value };
+      break;
+    }
+    case "wal_simulate_fault": {
+      const checked = validateWalFaultSimRequest(msg.payload);
+      if (!checked.ok) {
+        return checked;
+      }
+      validatedMsg = { type: "wal_simulate_fault", payload: checked.value };
       break;
     }
     default:
@@ -768,6 +819,26 @@ function parseServerMessage(raw: unknown): Result<ServerMessage, CodecError> {
     case "sympathy_completed": {
       const parsed = parseSympathySummary(payload);
       return parsed.ok ? ok({ type: "sympathy_completed", payload: parsed.value }) : parsed;
+    }
+    case "wal_snapshot": {
+      const parsed = parseWalStateSnapshot(payload);
+      return parsed.ok ? ok({ type: "wal_snapshot", payload: parsed.value }) : parsed;
+    }
+    case "wal_append_result": {
+      const parsed = parseWalAppendOutcome(payload);
+      return parsed.ok ? ok({ type: "wal_append_result", payload: parsed.value }) : parsed;
+    }
+    case "wal_lookup_result": {
+      const parsed = parseWalLookupOutcome(payload);
+      return parsed.ok ? ok({ type: "wal_lookup_result", payload: parsed.value }) : parsed;
+    }
+    case "wal_frame_inspection": {
+      const parsed = parseWalFrameDetail(payload);
+      return parsed.ok ? ok({ type: "wal_frame_inspection", payload: parsed.value }) : parsed;
+    }
+    case "wal_fault_result": {
+      const parsed = parseWalFaultSimulation(payload);
+      return parsed.ok ? ok({ type: "wal_fault_result", payload: parsed.value }) : parsed;
     }
     case "trace_event": {
       const parsed = parseTraceEvent(payload);

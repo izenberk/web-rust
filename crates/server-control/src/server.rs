@@ -10,6 +10,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use content_store::{ContentStore, MAX_ADMIN_FORM_BYTES};
 use lab_loadtest::LoadArena;
+use lab_storage::{WalConfig, WalEngine};
 use lab_sympathy::SympathyArena;
 use protocol_schema::{PROTOCOL_VERSION, TraceLogEvent};
 use serde::Serialize;
@@ -33,6 +34,7 @@ use crate::editorial::{
 };
 use crate::error::ServerControlError;
 use crate::hub::{AllocSnapshotFn, ControlHub, run_telemetry_loop, run_workload_coordinator};
+use crate::wal_worker::run_wal_worker;
 use crate::ws::ws_upgrade_handler;
 
 #[derive(Serialize)]
@@ -178,6 +180,7 @@ pub struct RunningServer {
     server_task: JoinHandle<Result<(), ServerControlError>>,
     telemetry_task: JoinHandle<()>,
     workload_task: JoinHandle<()>,
+    wal_task: JoinHandle<()>,
 }
 
 impl RunningServer {
@@ -231,12 +234,27 @@ impl RunningServer {
             })?,
         );
 
+        let wal_engine =
+            WalEngine::open(WalConfig::new(config.wal_data_dir.clone())).map_err(|err| {
+                ServerControlError::WalStoreInit {
+                    detail: err.to_string(),
+                }
+            })?;
+        let initial_wal_snapshot = wal_engine.snapshot();
+        if wal_engine.boot_truncated_bytes() > 0 {
+            tracing::warn!(
+                truncated_bytes = wal_engine.boot_truncated_bytes(),
+                "binary WAL boot replay truncated damaged tail bytes"
+            );
+        }
+
         let (shutdown_tx, shutdown_rx) = watch::channel(false);
-        let (hub, dispatch_rx) = ControlHub::new(
+        let (hub, dispatch_rx, wal_rx) = ControlHub::new(
             config,
             arena,
             sympathy_arena,
             content_store,
+            initial_wal_snapshot,
             alloc_snapshot,
             trace_tx,
             shutdown_rx.clone(),
@@ -248,6 +266,12 @@ impl RunningServer {
         let workload_task = tokio::spawn(run_workload_coordinator(
             Arc::clone(&hub),
             dispatch_rx,
+            workload_handle.clone(),
+        ));
+        let wal_task = tokio::spawn(run_wal_worker(
+            Arc::clone(&hub),
+            wal_engine,
+            wal_rx,
             workload_handle,
         ));
 
@@ -273,6 +297,7 @@ impl RunningServer {
             server_task,
             telemetry_task,
             workload_task,
+            wal_task,
         })
     }
 
@@ -289,5 +314,6 @@ impl RunningServer {
         let _ = self.server_task.await;
         let _ = self.telemetry_task.await;
         let _ = self.workload_task.await;
+        let _ = self.wal_task.await;
     }
 }

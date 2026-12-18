@@ -17,9 +17,13 @@ use protocol_schema::{
     SYMPATHY_MIN_ITERS_PER_THREAD, SYMPATHY_MIN_PASSES, SYMPATHY_MIN_THREADS, ServerEnvelope,
     ServerMessage, SympathyExperimentMode, SympathyHalfMetrics, SympathyJobRequest, SympathyPhase,
     SympathyProgressTick, SympathyRunSummary, TelemetrySnapshot, TraceLevel, TraceLogEvent,
-    ValidatedClientCommand, ValidatedLoadJob, ValidatedSympathyJob, access_bench_payload,
-    archive_bench_payload, decode_client_frame, encode_server_frame, validate_bench_payload,
-    validate_server_envelope,
+    ValidatedClientCommand, ValidatedLoadJob, ValidatedSympathyJob, WAL_BLOOM_BITS,
+    WAL_BLOOM_HASHES, WAL_MAX_KEY_BYTES, WAL_MAX_SEGMENTS, WAL_MAX_VALUE_BYTES,
+    WAL_SEGMENT_MAX_BYTES, WalAppendOutcome, WalAppendRequest, WalFaultKind, WalFaultSimRequest,
+    WalFaultSimulation, WalFrameDetail, WalFrameSummary, WalInspectFrameRequest, WalLookupOutcome,
+    WalLookupRequest, WalLookupStatus, WalReplayStep, WalReplayStepStatus, WalStateSnapshot,
+    access_bench_payload, archive_bench_payload, decode_client_frame, encode_server_frame,
+    validate_bench_payload, validate_server_envelope,
 };
 use ts_rs::TS;
 
@@ -895,6 +899,20 @@ fn oracle_8_typescript_export_completeness_and_parity() {
         "TelemetrySnapshot.ts",
         "TraceLevel.ts",
         "TraceLogEvent.ts",
+        "WalAppendOutcome.ts",
+        "WalAppendRequest.ts",
+        "WalFaultKind.ts",
+        "WalFaultSimRequest.ts",
+        "WalFaultSimulation.ts",
+        "WalFrameDetail.ts",
+        "WalFrameSummary.ts",
+        "WalInspectFrameRequest.ts",
+        "WalLookupOutcome.ts",
+        "WalLookupRequest.ts",
+        "WalLookupStatus.ts",
+        "WalReplayStep.ts",
+        "WalReplayStepStatus.ts",
+        "WalStateSnapshot.ts",
     ]
     .into_iter()
     .collect();
@@ -924,7 +942,7 @@ fn oracle_8_typescript_export_completeness_and_parity() {
     let expected_owned: BTreeSet<String> = expected_files.iter().map(|s| (*s).to_owned()).collect();
     assert_eq!(
         actual_files, expected_owned,
-        "exported TS bindings must match exact 23 Phase 1 + Sympathy wire types"
+        "exported TS bindings must match exact 37 Phase 1 + Sympathy + Binary WAL wire types"
     );
 
     let client_msg_ts =
@@ -1243,6 +1261,282 @@ fn oracle_9_sympathy_protocol_contracts_and_validation() {
             "expected FieldOutOfBounds on {expected_field}"
         );
     }
+}
+
+#[test]
+fn oracle_10_binary_wal_protocol_contracts_and_validation() {
+    // 1. Valid WAL client commands decode cleanly with trimming.
+    let append_raw = serde_json::to_vec(&ClientEnvelope {
+        v: PROTOCOL_VERSION,
+        msg: ClientMessage::WalAppend(WalAppendRequest {
+            key: "  node:wal  ".to_owned(),
+            value: "hello binary wal".to_owned(),
+        }),
+    })
+    .expect("encode append");
+    match decode_client_frame(&append_raw).expect("decode append") {
+        ValidatedClientCommand::WalAppend(cmd) => {
+            assert_eq!(cmd.key(), "node:wal");
+            assert_eq!(cmd.value(), "hello binary wal");
+        }
+        other => panic!("unexpected command: {other:?}"),
+    }
+
+    let lookup_raw = serde_json::to_vec(&ClientEnvelope {
+        v: PROTOCOL_VERSION,
+        msg: ClientMessage::WalLookup(WalLookupRequest {
+            key: "node:wal".to_owned(),
+        }),
+    })
+    .expect("encode lookup");
+    assert!(matches!(
+        decode_client_frame(&lookup_raw),
+        Ok(ValidatedClientCommand::WalLookup(_))
+    ));
+
+    let inspect_raw = serde_json::to_vec(&ClientEnvelope {
+        v: PROTOCOL_VERSION,
+        msg: ClientMessage::WalInspectFrame(WalInspectFrameRequest { seq: 1 }),
+    })
+    .expect("encode inspect");
+    assert!(matches!(
+        decode_client_frame(&inspect_raw),
+        Ok(ValidatedClientCommand::WalInspectFrame(cmd)) if cmd.seq() == 1
+    ));
+
+    let fault_raw = serde_json::to_vec(&ClientEnvelope {
+        v: PROTOCOL_VERSION,
+        msg: ClientMessage::WalSimulateFault(WalFaultSimRequest {
+            fault: WalFaultKind::BitFlipPayload,
+            target_seq: Some(3),
+        }),
+    })
+    .expect("encode fault");
+    assert!(matches!(
+        decode_client_frame(&fault_raw),
+        Ok(ValidatedClientCommand::WalSimulateFault(cmd))
+            if cmd.fault() == WalFaultKind::BitFlipPayload && cmd.target_seq() == Some(3)
+    ));
+
+    // 2. Reject unknown fields on all 4 WAL commands, control/Unicode whitespace before trim,
+    // empty/oversized/non-ASCII keys/values, and seq == 0.
+    for unknown in [
+        br#"{"v":1,"msg":{"type":"wal_append","payload":{"key":"a","value":"b","extra":1}}}"#.as_slice(),
+        br#"{"v":1,"msg":{"type":"wal_lookup","payload":{"key":"a","extra":1}}}"#.as_slice(),
+        br#"{"v":1,"msg":{"type":"wal_inspect_frame","payload":{"seq":1,"extra":1}}}"#.as_slice(),
+        br#"{"v":1,"msg":{"type":"wal_simulate_fault","payload":{"fault":"bit_flip_payload","target_seq":null,"extra":1}}}"#.as_slice(),
+    ] {
+        assert_eq!(
+            decode_client_frame(unknown),
+            Err(ProtocolError::MalformedJson)
+        );
+    }
+
+    for bad_msg in [
+        ClientMessage::WalAppend(WalAppendRequest {
+            key: "   ".to_owned(),
+            value: "ok".to_owned(),
+        }),
+        ClientMessage::WalAppend(WalAppendRequest {
+            key: "\n\tfoo\r".to_owned(),
+            value: "ok".to_owned(),
+        }),
+        ClientMessage::WalAppend(WalAppendRequest {
+            key: "\u{00A0}foo".to_owned(),
+            value: "ok".to_owned(),
+        }),
+        ClientMessage::WalAppend(WalAppendRequest {
+            key: "ok".to_owned(),
+            value: "val\u{2003}".to_owned(),
+        }),
+        ClientMessage::WalAppend(WalAppendRequest {
+            key: "a".repeat(WAL_MAX_KEY_BYTES + 1),
+            value: "ok".to_owned(),
+        }),
+        ClientMessage::WalAppend(WalAppendRequest {
+            key: "bad\nkey".to_owned(),
+            value: "ok".to_owned(),
+        }),
+        ClientMessage::WalAppend(WalAppendRequest {
+            key: "ok".to_owned(),
+            value: "v".repeat(WAL_MAX_VALUE_BYTES + 1),
+        }),
+        ClientMessage::WalAppend(WalAppendRequest {
+            key: "ok".to_owned(),
+            value: "non-ascii-\u{00E9}".to_owned(),
+        }),
+        ClientMessage::WalInspectFrame(WalInspectFrameRequest { seq: 0 }),
+        ClientMessage::WalSimulateFault(WalFaultSimRequest {
+            fault: WalFaultKind::TornWriteTail,
+            target_seq: Some(0),
+        }),
+    ] {
+        let raw = serde_json::to_vec(&ClientEnvelope {
+            v: PROTOCOL_VERSION,
+            msg: bad_msg,
+        })
+        .expect("serialize bad wal req");
+        assert!(matches!(
+            decode_client_frame(&raw),
+            Err(ProtocolError::FieldOutOfBounds { .. })
+        ));
+    }
+
+    // 3. All 5 WAL ServerMessage variants encode & round-trip cleanly.
+    let summary = WalFrameSummary {
+        seq: 1,
+        segment_id: 1,
+        offset: 0,
+        frame_len: 26,
+        crc32: 0x1234_5678,
+        timestamp_ms: 1_700_000_000_000,
+        key: "k1".to_owned(),
+        value: "value1".to_owned(),
+    };
+    let detail = WalFrameDetail {
+        summary: summary.clone(),
+        frame_hex: "00".repeat(26),
+        key_offset: 18,
+        key_len: 2,
+        value_offset: 20,
+        value_len: 6,
+    };
+    let envelopes = [
+        ServerMessage::WalSnapshot(WalStateSnapshot {
+            active_segment_id: 1,
+            active_segment_bytes: 26,
+            segment_max_bytes: WAL_SEGMENT_MAX_BYTES,
+            segment_count: 1,
+            max_segments: WAL_MAX_SEGMENTS,
+            total_disk_bytes: 26,
+            total_frames: 1,
+            live_keys: 1,
+            rotation_count: 0,
+            bloom_bits: WAL_BLOOM_BITS,
+            bloom_hashes: WAL_BLOOM_HASHES,
+            bloom_set_bits: 5,
+            bloom_fpr_x10000: 0,
+            last_write_us: 14,
+            last_fsync_us: 420,
+            recent_frames: vec![summary],
+        }),
+        ServerMessage::WalAppendResult(WalAppendOutcome {
+            frame: detail.clone(),
+            write_us: 14,
+            fsync_us: 420,
+            rotated: false,
+            evicted_segments: 0,
+        }),
+        ServerMessage::WalLookupResult(WalLookupOutcome {
+            key: "k1".to_owned(),
+            status: WalLookupStatus::DiskHit,
+            disk_reads: 1,
+            elapsed_us: 25,
+            disk_read_us: 19,
+            bloom_probe_indices: vec![1, 2, 3, 4, 5],
+            crc_verified: true,
+            frame: Some(detail.clone()),
+        }),
+        ServerMessage::WalFrameInspection(detail),
+        ServerMessage::WalFaultResult(WalFaultSimulation {
+            fault: WalFaultKind::BitFlipPayload,
+            segment_id: 1,
+            target_seq: 1,
+            mutated_offset: 20,
+            byte_before: b'v',
+            byte_after: b'v' ^ 1,
+            bit_index: 0,
+            total_frames_before: 1,
+            valid_frames_recovered: 0,
+            corrupt_offset: 0,
+            truncated_bytes: 26,
+            expected_crc32: Some(0x1234_5678),
+            observed_crc32: Some(0xDEAD_BEEF),
+            replay_us: 18,
+            steps: vec![WalReplayStep {
+                frame_index: 0,
+                offset: 0,
+                frame_len: 26,
+                status: WalReplayStepStatus::CorruptCrc,
+                stored_crc32: Some(0x1234_5678),
+                computed_crc32: Some(0xDEAD_BEEF),
+                key: Some("k1".to_owned()),
+            }],
+            damaged_frame_hex: "aa".repeat(26),
+            damaged_rel_offset: Some(20),
+        }),
+    ];
+
+    let mut buf = Vec::new();
+    for (i, msg) in envelopes.into_iter().enumerate() {
+        let env = ServerEnvelope {
+            v: PROTOCOL_VERSION,
+            seq: (i + 1) as u64,
+            ts_ms: 1_700_000_000_000,
+            msg,
+        };
+        encode_server_frame(&env, &mut buf).expect("wal server msg encodes");
+        let roundtrip: ServerEnvelope = serde_json::from_slice(&buf).expect("roundtrip wal env");
+        assert_eq!(roundtrip, env);
+    }
+
+    // 4. Reject malformed WalFrameDetail (empty hex, seq == 0, mismatched frame_len).
+    let bad_detail = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 99,
+        ts_ms: 1_700_000_000_000,
+        msg: ServerMessage::WalFrameInspection(WalFrameDetail {
+            summary: WalFrameSummary {
+                seq: 1,
+                segment_id: 1,
+                offset: 0,
+                frame_len: 26,
+                crc32: 0x1234_5678,
+                timestamp_ms: 1_700_000_000_000,
+                key: "k1".to_owned(),
+                value: "value1".to_owned(),
+            },
+            frame_hex: String::new(),
+            key_offset: 18,
+            key_len: 2,
+            value_offset: 20,
+            value_len: 6,
+        }),
+    };
+    assert!(matches!(
+        validate_server_envelope(&bad_detail),
+        Err(ProtocolError::FieldOutOfBounds {
+            field: "frame_hex",
+            ..
+        })
+    ));
+
+    let bad_seq = ServerEnvelope {
+        v: PROTOCOL_VERSION,
+        seq: 100,
+        ts_ms: 1_700_000_000_000,
+        msg: ServerMessage::WalFrameInspection(WalFrameDetail {
+            summary: WalFrameSummary {
+                seq: 0,
+                segment_id: 1,
+                offset: 0,
+                frame_len: 20,
+                crc32: 1,
+                timestamp_ms: 1_700_000_000_000,
+                key: "a".to_owned(),
+                value: "b".to_owned(),
+            },
+            frame_hex: "00".repeat(20),
+            key_offset: 18,
+            key_len: 1,
+            value_offset: 19,
+            value_len: 1,
+        }),
+    };
+    assert!(matches!(
+        validate_server_envelope(&bad_seq),
+        Err(ProtocolError::FieldOutOfBounds { field: "seq", .. })
+    ));
 }
 
 #[test]

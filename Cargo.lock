@@ -644,6 +644,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lab-storage"
+version = "1.0.1"
+dependencies = [
+ "protocol-schema",
+ "thiserror",
+]
+
+[[package]]
 name = "lab-sympathy"
 version = "1.0.1"
 dependencies = [
@@ -1207,11 +1215,13 @@ dependencies = [
 name = "server-control"
 version = "1.0.1"
 dependencies = [
+ "arc-swap",
  "axum",
  "content-store",
  "futures-util",
  "hmac",
  "lab-loadtest",
+ "lab-storage",
  "lab-sympathy",
  "protocol-schema",
  "rust-embed",

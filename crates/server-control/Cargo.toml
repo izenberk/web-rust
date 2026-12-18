@@ -8,11 +8,13 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+arc-swap.workspace = true
 axum.workspace = true
 content-store = { path = "../content-store" }
 futures-util.workspace = true
 hmac.workspace = true
 lab-loadtest = { path = "../lab-loadtest" }
+lab-storage = { path = "../lab-storage" }
 lab-sympathy = { path = "../lab-sympathy" }
 protocol-schema = { path = "../protocol-schema" }
 rust-embed.workspace = true

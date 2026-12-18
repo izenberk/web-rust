@@ -41,7 +41,9 @@ fn run_server() -> Result<(), ServerControlError> {
     let (trace_tx, _trace_keepalive) = new_trace_channel();
 
     let env_filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| {
-        EnvFilter::new("info,server_control=info,lab_loadtest=info,lab_sympathy=info")
+        EnvFilter::new(
+            "info,server_control=info,lab_loadtest=info,lab_sympathy=info,lab_storage=info",
+        )
     });
 
     let _ = tracing_subscriber::registry()

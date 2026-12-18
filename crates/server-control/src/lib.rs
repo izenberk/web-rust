@@ -22,6 +22,7 @@ pub mod runtime;
 pub mod scheduler;
 pub mod server;
 pub mod trace;
+pub mod wal_worker;
 pub mod ws;
 
 /// Maximum concurrent connected WebSocket viewers globally.
@@ -72,8 +73,17 @@ pub const CONTROL_RT_MAX_THREADS: usize = 2;
 /// Number of async worker threads in the isolated `rt-workload` runtime.
 pub const WORKLOAD_RT_WORKER_THREADS: usize = 1;
 
-/// Number of blocking coordinator threads in `rt-workload` (single active heavy job).
-pub const WORKLOAD_RT_MAX_BLOCKING_THREADS: usize = 1;
+/// Number of blocking coordinator threads in `rt-workload` (1 active heavy benchmark + 1 WAL I/O).
+pub const WORKLOAD_RT_MAX_BLOCKING_THREADS: usize = 2;
+
+/// Bounded request channel capacity for the dedicated serialized WAL I/O worker lane.
+pub const WAL_CHANNEL_CAPACITY: usize = 32;
+
+/// Per-IP cooldown for Binary WAL disk appends (`1,000 ms`).
+pub const WAL_WRITE_RATE_LIMIT_MS: u64 = 1_000;
+
+/// Per-IP cooldown for Binary WAL lookups, frame inspections, and fault simulations (`250 ms`).
+pub const WAL_READ_RATE_LIMIT_MS: u64 = 250;
 
 /// Maximum permitted relative URL path byte length for embedded static UI assets.
 pub const MAX_ASSET_PATH_BYTES: usize = 256;
@@ -99,3 +109,4 @@ pub use scheduler::{
 };
 pub use server::RunningServer;
 pub use trace::{TraceForwardLayer, new_trace_channel};
+pub use wal_worker::{WalCommand, WalRateLimiter, WalWorkItem};
